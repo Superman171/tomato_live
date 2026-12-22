@@ -232,3 +232,10 @@ describe('payment webhook', () => {
     expect((await c.call('POST', '/api/payments/mock/pay', customer!.token, { order_id: order.id })).body.outcome).toBe('APPLIED');
   });
 });
+
+describe('database', () => {
+  it('keeps every table closed to roles other than the owner', async () => {
+    const { rows } = await app.ctx.db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND NOT rowsecurity");
+    expect(rows).toEqual([]);
+  });
+});

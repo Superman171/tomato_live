@@ -6,7 +6,8 @@ How Tomato Live was built, in order, with the problems found and how each requir
 
 | Date | What was done |
 | --- | --- |
-| 22 Dec 2026 | Planned and built the backend, tests, simulator and documents. First push to GitHub. Added test logins, a feature status table and an AI usage log for the submission checklist. Cut idle database traffic to fit the free plans. Ran the app in Docker on a Windows PC, where two simulator runs passed. Moved the published database ports so the tests can run on a PC that already has Postgres. All 56 tests then passed on that PC. |
+| 22 Dec 2026 | Planned and built the backend, tests, simulator and documents. First push to GitHub. Added test logins, a feature status table and an AI usage log for the submission checklist. Cut idle database traffic to fit the free plans. Ran the app in Docker on a Windows PC, where two simulator runs passed. Moved the published database ports so the tests can run on a PC that already has Postgres. All 56 tests then passed on that PC. Deployed the app and Redis to Render and the database to Supabase, all in Singapore. Three runs of 300 orders passed on the live site. |
+| 23 Dec 2026 | Closed the database tables to Supabase's own web API with row level security, and added a test for it. |
 
 The sections below give the detail.
 
@@ -52,7 +53,7 @@ The sections below give the detail.
 
 ## 7. Tests and simulator (G1, G2)
 
-- 56 tests that run against a real Postgres and Redis, because races do not show up against mocks.
+- 57 tests that run against a real Postgres and Redis, because races do not show up against mocks.
 - `npm run simulate`, which drives the public API with moving riders. It fails on any double assignment, capacity breach, unassigned order or failed request.
 
 ## 8. Problems found and fixed
@@ -66,6 +67,8 @@ The sections below give the detail.
 | An idle app moved about 12 GB a month to and from the database. Render and Supabase each allow 5 GB | Measured the traffic, because the site has to stay up until 31 January | The queue and the sweep asked Postgres for work every second or two | Work now wakes the queue directly, and the database is checked every 30 seconds when idle. Idle traffic is about 0.8 GB a month |
 | All tests were skipped on a Windows PC with "password authentication failed" | First `npm test` on that PC | Something else on the PC, most likely another Postgres, answered on port 5432 instead of the one in Docker | Compose now uses ports 15432 and 16379, and the tests follow |
 | One test failed after many runs on the same database | Repeating the whole suite | It looked for its order in the list of late orders, which shows the 500 latest. Earlier runs had left more than that | The test now makes its order late enough to be near the top |
+| The Supabase project was created in Tokyo, far from the app in Singapore | Reading the region on the project page | The website offered only "Asia-Pacific" and chose the city itself | Deleted the empty project and created it again from the Supabase command line with `--region ap-southeast-1` |
+| Supabase marked every table "Unrestricted" | Looking at the tables in its dashboard | Row level security was off, so Supabase's own web API could have served the tables to anyone with the project's public key | `migrations/002_row_level_security.sql` turns it on for every table, and a test checks that no table is missed |
 
 ## 9. Results
 
@@ -74,7 +77,7 @@ Checked on a development machine on 22 December 2026.
 | Check | Result |
 | --- | --- |
 | Type check | No errors |
-| Tests | 56 of 56 passed |
+| Tests | 57 of 57 passed |
 | `npm audit` | 0 known vulnerabilities |
 | Simulator: 300 orders in 2 minutes, 100 riders, app limited to a tenth of a CPU | Passed |
 
@@ -110,7 +113,22 @@ These runs used `docker compose up --build` on 22 December 2026, with 200 orders
 
 The 30-second waits in the first run raised the question of whether dispatch was slow. It was not: they went away once riders stopped ignoring offers. The simulator now reports how many offers were ignored.
 
-`npm test` on the same PC, with Postgres and Redis from Docker: 56 of 56 tests passed in 33 seconds.
+`npm test` on the same PC, with Postgres and Redis from Docker: 56 of 56 tests passed in 33 seconds. The 57th test was added later.
+
+### On the live site
+
+Render and Supabase free plans, 22 December 2026, 300 orders and 100 riders in 2 minutes. The simulator ran from another network, so response times include the trip over the internet.
+
+| Measure | Some offers ignored | `--ignore 0`, straight after another run | `--ignore 0`, after a 65-second wait |
+| --- | --- | --- | --- |
+| Orders delivered | 300 of 300 | 300 of 300 | 300 of 300 |
+| Rule breaches | 0 | 0 | 0 |
+| Failed requests | 0 of 18,257 | 0 of 16,027 | 0 of 16,388 |
+| READY to accepted by a rider | median 1.4 s, 95% within 31.4 s, longest 32.1 s | median 1.6 s, 95% within 32.1 s, longest 62.5 s | median 1.3 s, 95% within 2.0 s, longest 2.4 s |
+| API response time | median 258 ms, 95% within 586 ms | median 272 ms, 95% within 672 ms | median 253 ms, 95% within 501 ms |
+| Tracking streams that saw the delivery | 30 of 30 | 30 of 30 | 30 of 30 |
+
+The long waits in the first two runs came from the riders of the run just before. They had stopped, but the brief counts a rider as online until 60 seconds after the last ping, so they still received offers that nobody answered. Each such offer moved on after 30 seconds. After a 65-second wait they were gone, and so were the long waits. Leave a minute between runs when measuring speed.
 
 ## 10. Still to do
 
@@ -118,8 +136,10 @@ The 30-second waits in the first run raised the question of whether dispatch was
 - [x] Build and run the Docker image.
 - [x] Run the 56 tests on the Windows PC.
 - [ ] Check that CI passes on GitHub.
-- [ ] Deploy to Render and Supabase, following the [README](../README.md#deploy-for-free).
-- [ ] Run the simulator against the live URL and add the result here.
+- [x] Deploy to Render and Supabase, following the [README](../README.md#deploy-for-free).
+- [x] Run the simulator against the live URL.
+- [ ] Set up the uptime monitor with email alerts.
+- [ ] Check the real data use on Render and Supabase.
 - [ ] Optional: set the `AI_` variables. Without them, support answers come from templates.
 
 ## Requirements and where they are checked

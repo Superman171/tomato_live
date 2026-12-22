@@ -4,6 +4,8 @@ Order dispatch and live tracking backend. When food is ready, the nearest free r
 
 TypeScript, Fastify, Postgres and Redis, in one deployable. API docs are at `/docs` and the raw spec at `/openapi.json`.
 
+**Live:** https://tomato-live-87ag.onrender.com ([API docs](https://tomato-live-87ag.onrender.com/docs), [health](https://tomato-live-87ag.onrender.com/health))
+
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the parts fit together, with diagrams
 - [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md): how it was built, the problems found, test results and where each requirement is checked
 
@@ -81,7 +83,7 @@ Start the app first. `npm run simulate` also works when you need no options. It 
 | G1 Tests for dispatch races | Done |
 | G2 Simulator | Done |
 | Bonus: batching, surge, rate limiting | Done |
-| Live deployment | Not deployed yet |
+| Live deployment | Done: https://tomato-live-87ag.onrender.com |
 | Frontend | Not built. The brief makes it optional |
 
 Test results are in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#9-results).
@@ -90,7 +92,8 @@ Test results are in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#9-results).
 
 | Date | Tool | What it did | What people did |
 | --- | --- | --- | --- |
-| 22 Dec 2026 | Claude (Opus 5.6) | Wrote the implementation plan, the design, all the code, the tests, the simulator and these documents. Ran the tests and load tests, committed the first version, and found and fixed the problems listed in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#8-problems-found-and-fixed) | Supplied the brief, required free hosting, allowed Postgres and Redis on separate platforms, asked for the architecture and build documents, created the repository, added the CI file and pushed. Ran the app, the simulator and all the tests on a Windows PC, and raised the question of how the site stays up until 31 January, which led to the lower database traffic |
+| 22 Dec 2026 | Claude (Opus 5.6) | Wrote the implementation plan, the design, all the code, the tests, the simulator and these documents. Ran the tests and load tests, including on the live site, committed the first version, and found and fixed the problems listed in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#8-problems-found-and-fixed) | Supplied the brief, required free hosting, allowed Postgres and Redis on separate platforms, asked for the architecture and build documents, created the repository, added the CI file and pushed. Ran the app, the simulator and all the tests on a Windows PC, and raised the question of how the site stays up until 31 January, which led to the lower database traffic. Set up the Supabase and Render accounts and deployed the app |
+| 23 Dec 2026 | Claude (Opus 5.6) | Turned on row level security for every table and added a test for it | Noticed the "Unrestricted" warning in Supabase and asked about it |
 
 The app itself can also use an AI model to word support answers. See [AI support](#ai-support).
 
@@ -205,7 +208,7 @@ Any OpenAI-compatible API with tool calling works: set `AI_BASE_URL`, `AI_API_KE
 
 ## Deploy for free
 
-1. Create a Supabase project in Singapore and copy its **session pooler** connection string.
+1. Create a Supabase project in Singapore. The website may only offer "Asia-Pacific" and pick Tokyo, so name the region from a terminal: `npx supabase login`, then `npx supabase projects create tomato-live --region ap-southeast-1`. In the project settings, turn off the Data API, which this app does not use. Copy its **session pooler** connection string (port 5432).
 2. In Render, create a Blueprint from this repository. `render.yaml` sets up the app and Redis; paste the connection string as `DATABASE_URL`. The `AI_` settings are optional.
 3. Point a free uptime monitor at `/health` every 10 minutes and turn on its email alerts. It keeps Render awake and Supabase active, and tells you if the site goes down.
 4. Run the simulator against the live URL.

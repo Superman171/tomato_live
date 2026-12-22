@@ -246,7 +246,7 @@ erDiagram
   users ||--o{ idempotency_keys : "sends"
 ```
 
-Money is stored as whole paise, so there are no rounding errors. The full schema is in [migrations/001_init.sql](migrations/001_init.sql).
+Money is stored as whole paise, so there are no rounding errors. The full schema is in [migrations/001_init.sql](migrations/001_init.sql). Row level security is on for every table with no policies, so only the app, which owns the tables, can read them. This matters on Supabase, which can publish tables through its own web API.
 
 ## When something fails
 
