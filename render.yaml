@@ -15,8 +15,6 @@ services:
       - { key: JWT_SECRET, generateValue: true }
       - { key: PAYMENT_WEBHOOK_SECRET, value: whsec_aiopen_r2_test }
       - { key: EVAL_ENABLED, value: "true" }
-      - { key: ADMIN_EMAIL, sync: false }
-      - { key: ADMIN_PASSWORD, sync: false }
       - { key: AI_BASE_URL, sync: false }
       - { key: AI_API_KEY, sync: false }
       - { key: AI_MODEL, sync: false }

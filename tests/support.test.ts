@@ -97,7 +97,8 @@ describe('delay reasons', () => {
   it('lists late orders for ops', async () => {
     const { customers: [customer], restaurants: [r] } = await c.actors({});
     const o = await c.paid(customer!, r!);
-    await app.ctx.db.query(`UPDATE orders SET accepted_at = now() - interval '50 minutes', promised_at = now() - interval '10 minutes' WHERE id = $1`, [o.id]);
+    // Late enough to be near the top of the list, even with many late orders left by earlier runs.
+    await app.ctx.db.query(`UPDATE orders SET accepted_at = now() - interval '21 hours', promised_at = now() - interval '20 hours' WHERE id = $1`, [o.id]);
     const { body } = await c.call('GET', '/api/ops/delays', await c.adminToken());
     expect(body.orders.find((x: any) => x.order_id === o.id)).toMatchObject({ reason: 'RESTAURANT_SLOW' });
     expect(body.summary.RESTAURANT_SLOW).toBeGreaterThan(0);

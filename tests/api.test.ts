@@ -70,6 +70,19 @@ describe('auth and errors', () => {
     expectError(await c.call('POST', '/api/auth/login', undefined, { email, password: 'wrong-password' }), 401, 'INVALID_CREDENTIALS');
   });
 
+  it('has a working test login for every role', async () => {
+    const login = async (role: string) => {
+      const { status, body } = await c.call('POST', '/api/auth/login', undefined, { email: `${role}@tomato.test`, password: 'tomato-demo' });
+      expect([status, body.role]).toEqual([200, role]);
+      return body as { id: string; token: string };
+    };
+    const [customer, restaurant, , admin] = await Promise.all(['customer', 'restaurant', 'rider', 'admin'].map(login));
+    const order = await c.paid(customer!, restaurant!);
+    expect((await c.status(order, 'READY', restaurant!)).status).toBe(200);
+    expect((await c.call('GET', '/api/ops/delays', admin!.token)).status).toBe(200);
+    expect((await c.status(order, 'CANCELLED', restaurant!)).status).toBe(200);
+  });
+
   it('keeps people out of orders and riders that are not theirs', async () => {
     const { customers, restaurants, riders } = await c.actors({ customers: 2, restaurants: 2, riders: 2 });
     const { body: order } = await c.place(customers[0]!, restaurants[0]!);

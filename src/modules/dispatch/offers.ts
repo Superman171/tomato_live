@@ -98,6 +98,7 @@ export class OfferService {
     });
     if (!closed) return;
     this.ctx.queue.wake('dispatch-order');
+    this.ctx.queue.wake('rider-available');
     this.ctx.events.orderChanged(orderId);
   }
 

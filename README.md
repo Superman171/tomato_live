@@ -26,14 +26,17 @@ npm run dev                      # migrations run on boot
 Tests need a real Postgres and Redis, because the races do not show up against mocks:
 
 ```bash
+npm install
 docker compose up -d postgres redis
-docker compose exec postgres createdb -U tomato tomato_test
+docker compose exec postgres createdb -U tomato tomato_test   # first time only
 npm test
 ```
 
+Compose publishes Postgres on port 15432 and Redis on 16379, so they do not clash with copies already installed on your computer. To test against other servers, set `TEST_DATABASE_URL` and `TEST_REDIS_URL`.
+
 ## Try the whole flow
 
-1. `POST /api/eval/actors` with `{"riders":1,"restaurants":1,"customers":1,"near":{"lat":19.07,"lng":72.87}}`. Keep the ids and tokens.
+1. Sign in with the [test logins](#test-logins), or create fresh actors: `POST /api/eval/actors` with `{"riders":1,"restaurants":1,"customers":1,"near":{"lat":19.07,"lng":72.87}}`. Keep the ids and tokens.
 2. Customer: `POST /api/orders` with an `Idempotency-Key` header and `{"restaurant_id":"..."}`.
 3. Customer: `POST /api/payments/mock/pay` with `{"order_id":"..."}`. The order becomes ACCEPTED.
 4. Customer: `curl -N -H "Authorization: Bearer <token>" <url>/api/orders/<id>/track`.
@@ -41,14 +44,55 @@ npm test
 6. Rider: `POST /api/riders/:id/location`, then `GET /api/riders/:id/offers`, then `POST /api/riders/:id/offers/:offerId/accept`.
 7. Rider: send `PICKED_UP`, then `DELIVERED`.
 
+## Test logins
+
+Where `EVAL_ENABLED=true`, including `docker compose` and the Render setup, these accounts exist from the first start. The password for all four is `tomato-demo`.
+
+| Role | Email |
+| --- | --- |
+| Customer | `customer@tomato.test` |
+| Restaurant | `restaurant@tomato.test` |
+| Rider, carries 2 orders | `rider@tomato.test` |
+| Admin | `admin@tomato.test` |
+
+Send `{"email":"...","password":"tomato-demo"}` to `POST /api/auth/login`. The reply has the account's `id` and `token`; the restaurant's `id` is the `restaurant_id` for an order. The rider needs to send a location ping near `{"lat":12.97,"lng":77.59}` before they get offers. These are public test accounts, so never turn them on where real data is kept.
+
 ## Simulator
 
 ```bash
-npm run simulate                                                   # 200 orders, 100 riders
-npm run simulate -- --url https://your-app --orders 300 --minutes 2
+npx tsx scripts/simulate.ts                  # 200 orders, 100 riders, local app
+npx tsx scripts/simulate.ts --ignore 0       # the same, with no ignored offers
+npx tsx scripts/simulate.ts --url https://your-app --orders 300 --minutes 2
 ```
 
-It uses only the public API. Riders move, ping, ignore some offers and send every accept twice; every tenth order is sent twice. It exits with an error on any double assignment, capacity breach, unassigned order or failed request.
+Start the app first. `npm run simulate` also works when you need no options. It uses only the public API. Riders move, ping, ignore 3% of offers and send every accept twice; every tenth order is sent twice. An ignored offer makes its order wait about 30 seconds, as the brief requires, so use `--ignore 0` to see dispatch speed alone. It exits with an error on any double assignment, capacity breach, unassigned order or failed request.
+
+## Feature status
+
+| Feature | Status |
+| --- | --- |
+| M1 Auth, roles, validation, one error format | Done |
+| M2 State machine, idempotent order creation | Done |
+| M3 Rider locations in Redis GEO, offline after 60 seconds | Done |
+| M4 Dispatch, 30-second offers, no double assignment | Done |
+| M5 Live tracking over SSE with a changing ETA | Done |
+| M6 Signed payment webhook, mock provider | Done |
+| M7 AI support and delay reasons | Done. Answers come from templates unless an AI model is configured. The model path is tested with a stand-in, not yet with a real provider |
+| G1 Tests for dispatch races | Done |
+| G2 Simulator | Done |
+| Bonus: batching, surge, rate limiting | Done |
+| Live deployment | Not deployed yet |
+| Frontend | Not built. The brief makes it optional |
+
+Test results are in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#9-results).
+
+## AI usage log
+
+| Date | Tool | What it did | What people did |
+| --- | --- | --- | --- |
+| 22 Dec 2026 | Claude (Opus 5.6) | Wrote the implementation plan, the design, all the code, the tests, the simulator and these documents. Ran the tests and load tests, committed the first version, and found and fixed the problems listed in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#8-problems-found-and-fixed) | Supplied the brief, required free hosting, allowed Postgres and Redis on separate platforms, asked for the architecture and build documents, created the repository, added the CI file and pushed. Ran the app, the simulator and all the tests on a Windows PC, and raised the question of how the site stays up until 31 January, which led to the lower database traffic |
+
+The app itself can also use an AI model to word support answers. See [AI support](#ai-support).
 
 ## How it works
 
@@ -75,7 +119,7 @@ customer / restaurant / payment webhook        rider app                customer
 | `tracking` | SSE stream, ETA |
 | `support` | AI answers, delay reasons |
 | `ops` | Delays, surge, releasing a stuck order |
-| `eval` | Test hook |
+| `eval` | Test hook and test logins |
 
 ### How is double assignment prevented?
 
@@ -99,7 +143,7 @@ Nearest-rider search ignores anyone not seen for 60 seconds, so the cutoff is ex
 
 ### Finding a rider
 
-The radius is 3 km, then 5 km, then 8 km on later attempts. Orders nobody can take are retried after 2 to 15 seconds (every 2 minutes once they have waited 30 minutes), and as soon as a rider nearby frees up. They are never dropped. If every nearby rider has let an offer lapse, the order can go back to one after 20 seconds.
+The radius is 3 km, then 5 km, then 8 km on later attempts. Orders nobody can take are retried after 2 to 15 seconds (less and less often once they have waited 30 minutes), and as soon as a rider nearby frees up. They are never dropped. If every nearby rider has let an offer lapse, the order can go back to one after 20 seconds.
 
 - **Batching:** a rider about to collect from the same restaurant, with a drop within 2 km of this one, is chosen if they are at most 300 m farther than the nearest rider. The order then shows `batched_with`.
 - **Surge:** where waiting orders reach 1.5 times the free slots, with at least 3 waiting, the search starts at 12 km. See `GET /api/ops/surge`.
@@ -162,8 +206,8 @@ Any OpenAI-compatible API with tool calling works: set `AI_BASE_URL`, `AI_API_KE
 ## Deploy for free
 
 1. Create a Supabase project in Singapore and copy its **session pooler** connection string.
-2. In Render, create a Blueprint from this repository. `render.yaml` sets up the app and Redis; paste the connection string as `DATABASE_URL` and choose an admin login.
-3. Point a free uptime monitor at `/health` every 10 minutes. It keeps Render awake and Supabase active.
+2. In Render, create a Blueprint from this repository. `render.yaml` sets up the app and Redis; paste the connection string as `DATABASE_URL`. The `AI_` settings are optional.
+3. Point a free uptime monitor at `/health` every 10 minutes and turn on its email alerts. It keeps Render awake and Supabase active, and tells you if the site goes down.
 4. Run the simulator against the live URL.
 
 ## Choices the brief left open

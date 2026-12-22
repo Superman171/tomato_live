@@ -4,7 +4,7 @@ import { backgroundErrors, client, north, startApp, until, type Actor, type Clie
 
 let app: App;
 let c: Client;
-beforeAll(async () => { app = await startApp(); c = client(app); });
+beforeAll(async () => { app = await startApp({ IDLE_POLL_SECONDS: '2' }); c = client(app); });
 afterAll(async () => {
   await app.close();
   expect(backgroundErrors).toEqual([]);

@@ -24,7 +24,11 @@ export class Queue {
   private readonly boss: PgBoss;
   private readonly workers = new Map<JobName, string>();
 
-  constructor(db: Db, private readonly log: FastifyBaseLogger) {
+  /**
+   * Every send is followed by `wake`, so polling is only a backstop and can be slow. That matters on
+   * free hosting, where an idle app polling every second would use up the monthly data allowance.
+   */
+  constructor(db: Db, private readonly log: FastifyBaseLogger, private readonly pollSeconds: number) {
     this.boss = new PgBoss({ db: adapter(db), schedule: false });
     this.boss.on('error', (err) => log.error({ err }, 'queue error'));
   }
@@ -41,7 +45,7 @@ export class Queue {
   private async listen<K extends JobName>(name: K, handler: Handler<K>): Promise<void> {
     const id = await this.boss.work<Jobs[K]>(
       name,
-      { batchSize: 10, pollingIntervalSeconds: 1, burstWhenBatchFull: true },
+      { batchSize: 10, pollingIntervalSeconds: this.pollSeconds, burstWhenBatchFull: true },
       async (jobs) => {
         // One failing job must not fail its batch. The dispatch sweep picks up whatever is missed here.
         await Promise.all(jobs.map((job) => handler(job.data).catch((err) => this.log.error({ err, name, data: job.data }, 'job failed'))));
@@ -57,7 +61,7 @@ export class Queue {
     });
   }
 
-  /** Skip the poll wait for a job that has just been committed. */
+  /** Run a job that has just been committed, instead of waiting for the next poll. */
   wake(name: JobName): void {
     const id = this.workers.get(name);
     if (id) this.boss.notifyWorker(id);

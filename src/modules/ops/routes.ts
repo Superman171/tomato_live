@@ -85,6 +85,7 @@ export function opsRoutes(app: App, ctx: Ctx, surge: SurgeMap): void {
       await ctx.queue.send('dispatch-order', { orderId: id }, { tx });
     });
     ctx.queue.wake('dispatch-order');
+    ctx.queue.wake('rider-available');
     ctx.events.orderChanged(id);
     return { ok: true as const };
   });

@@ -15,9 +15,15 @@ const REOFFER_AFTER_SECONDS = 20;
 const BATCH_EXTRA_M = 300;
 const BATCH_DROP_M = 2_000;
 const RETRY_SECONDS = [2, 2, 3, 5, 5, 10, 15];
-/** After this long without a rider, retry rarely. A rider appearing nearby still triggers a retry at once. */
-const STALE_AFTER_MS = 30 * 60_000;
-const STALE_RETRY_SECONDS = 120;
+/** After this long without a rider, retry less and less. A rider appearing nearby still triggers a retry at once. */
+const STALE_AFTER_SECONDS = 30 * 60;
+const SWEEP_MS = 2_000;
+
+/** Waiting longer means waiting longer again: 2 minutes after half an hour, 96 minutes after a day. */
+function retrySeconds(attempts: number, waitedSeconds: number): number {
+  if (waitedSeconds > STALE_AFTER_SECONDS) return waitedSeconds / 15;
+  return RETRY_SECONDS[Math.min(attempts, RETRY_SECONDS.length - 1)]!;
+}
 
 interface Candidate extends NearbyRider {
   batchWith: string | null;
@@ -25,6 +31,9 @@ interface Candidate extends NearbyRider {
 
 export class Dispatcher {
   private timers: NodeJS.Timeout[] = [];
+  /** True while an order needs a rider or an offer is open. Otherwise sweeps slow to the idle rate. */
+  private busy = true;
+  private lastSweep = 0;
 
   constructor(
     private readonly ctx: Ctx,
@@ -36,23 +45,25 @@ export class Dispatcher {
   async dispatch(orderId: string): Promise<boolean> {
     const order = await findOrder(this.ctx.db, orderId);
     if (!order || order.dispatchStatus !== 'SEARCHING') return false;
+    const waitedSeconds = (Date.now() - (order.readyAt?.getTime() ?? Date.now())) / 1000;
+    if (waitedSeconds <= STALE_AFTER_SECONDS) this.busy = true;
 
     const surging = this.surge.isSurging(order.pickup);
     const radius = surging ? SURGE_RADIUS_M : RADII_M[Math.min(order.dispatchAttempts, RADII_M.length - 1)]!;
     for (const candidate of await this.candidates(order, radius)) {
       const result = await this.offer(orderId, candidate);
       if (result === 'offered') {
+        this.busy = true;
         this.ctx.events.orderChanged(orderId);
+        setTimeout(() => this.ctx.queue.wake('expire-offer'), Math.ceil(this.ctx.config.OFFER_TTL_SECONDS) * 1000 + 100).unref();
         return true;
       }
       if (result === 'order-taken') return false;
     }
-    const stale = order.readyAt !== null && Date.now() - order.readyAt.getTime() > STALE_AFTER_MS;
-    const retry = stale ? STALE_RETRY_SECONDS : RETRY_SECONDS[Math.min(order.dispatchAttempts, RETRY_SECONDS.length - 1)]!;
     await this.ctx.db.query(
       `UPDATE orders SET dispatch_attempts = dispatch_attempts + 1, next_dispatch_at = clock_timestamp() + make_interval(secs => $2)
        WHERE id = $1 AND status = 'READY' AND rider_id IS NULL`,
-      [orderId, retry],
+      [orderId, retrySeconds(order.dispatchAttempts, waitedSeconds)],
     );
     return false;
   }
@@ -169,8 +180,33 @@ export class Dispatcher {
     }
   }
 
+  /** Is there anything the next sweep could be needed for? Orders waiting very long do not count. */
+  private async hasOpenWork(): Promise<boolean> {
+    const { rows } = await this.ctx.db.query(
+      `SELECT EXISTS (SELECT 1 FROM offers WHERE status = 'PENDING')
+           OR EXISTS (SELECT 1 FROM orders WHERE status = 'READY' AND rider_id IS NULL
+                      AND ready_at > now() - make_interval(secs => $1)) AS open`,
+      [STALE_AFTER_SECONDS],
+    );
+    return rows[0].open;
+  }
+
+  private async sweepIfDue(): Promise<void> {
+    if (!this.busy && Date.now() - this.lastSweep < this.ctx.config.IDLE_POLL_SECONDS * 1000) return;
+    // Cleared first, so work that arrives during the sweep keeps the next one prompt.
+    this.busy = false;
+    this.lastSweep = Date.now();
+    try {
+      await this.sweep();
+      if (await this.hasOpenWork()) this.busy = true;
+    } catch (err) {
+      this.busy = true;
+      throw err;
+    }
+  }
+
   start(): void {
-    this.every(2_000, () => this.sweep());
+    this.every(SWEEP_MS, () => this.sweepIfDue());
     this.every(5_000, async () => {
       const gone = await this.ctx.locations.sweepOffline();
       if (gone.length > 0) this.ctx.log.info({ riders: gone.length }, 'riders went offline');

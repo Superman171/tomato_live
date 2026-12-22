@@ -20,6 +20,7 @@ const schema = z.object({
   AI_MODEL: optional,
   OFFER_TTL_SECONDS: z.coerce.number().positive().default(30),
   RIDER_OFFLINE_SECONDS: z.coerce.number().positive().default(60),
+  IDLE_POLL_SECONDS: z.coerce.number().min(1).default(30),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().default(3000),
   PING_LIMIT_PER_MINUTE: z.coerce.number().int().default(600),
   SUPPORT_LIMIT_PER_MINUTE: z.coerce.number().int().default(60),

@@ -6,9 +6,9 @@ import { withTx } from '../../lib/db.js';
 import { randomPointNear } from '../../lib/geo.js';
 import { errorResponses, point } from '../../lib/schemas.js';
 import type { Role } from '../auth/auth.js';
+import { MENU } from './menu.js';
 
 const SPREAD_M = 2_000;
-const MENU = [['Paneer Tikka', 24900], ['Masala Dosa', 12000], ['Veg Biryani', 19900]] as const;
 
 /** Test hook. Registered only when EVAL_ENABLED is true. */
 export function evalRoutes(app: App, ctx: Ctx): void {

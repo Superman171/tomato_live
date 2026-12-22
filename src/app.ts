@@ -16,6 +16,7 @@ import { authRoutes, seedAdmin } from './modules/auth/routes.js';
 import { Dispatcher } from './modules/dispatch/dispatcher.js';
 import { OfferService } from './modules/dispatch/offers.js';
 import { SurgeMap } from './modules/dispatch/surge.js';
+import { seedDemoAccounts } from './modules/eval/demo.js';
 import { evalRoutes } from './modules/eval/routes.js';
 import { opsRoutes } from './modules/ops/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
@@ -65,10 +66,11 @@ export async function buildApp(config: Config): Promise<App> {
 
   await migrate(db);
   if (config.ADMIN_EMAIL && config.ADMIN_PASSWORD) await seedAdmin(db, config.ADMIN_EMAIL, config.ADMIN_PASSWORD);
+  if (config.EVAL_ENABLED) await seedDemoAccounts(db);
 
   const ctx: Ctx = {
     config, db, redis, log: app.log,
-    queue: new Queue(db, app.log),
+    queue: new Queue(db, app.log, config.IDLE_POLL_SECONDS),
     locations: new LocationStore(redis, config.RIDER_OFFLINE_SECONDS),
     events: new OrderEvents(redis, sub, app.log),
   };

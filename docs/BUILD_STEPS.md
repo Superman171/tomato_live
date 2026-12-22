@@ -2,6 +2,14 @@
 
 How Tomato Live was built, in order, with the problems found and how each requirement is checked. The design is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
+## Daily log
+
+| Date | What was done |
+| --- | --- |
+| 22 Dec 2026 | Planned and built the backend, tests, simulator and documents. First push to GitHub. Added test logins, a feature status table and an AI usage log for the submission checklist. Cut idle database traffic to fit the free plans. Ran the app in Docker on a Windows PC, where two simulator runs passed. Moved the published database ports so the tests can run on a PC that already has Postgres. All 56 tests then passed on that PC. |
+
+The sections below give the detail.
+
 ## 1. Read the brief and planned
 
 - Listed every route, JSON shape, header and rule in the brief. The test hooks were copied exactly, because automated tests depend on them.
@@ -18,7 +26,7 @@ How Tomato Live was built, in order, with the problems found and how each requir
 ## 3. Auth, test hook, orders and payments (M1, M2, M6)
 
 - JWT login with four roles. Nobody can register as an admin.
-- `POST /api/eval/actors`, which exists only when `EVAL_ENABLED=true`.
+- `POST /api/eval/actors` and one test login per role, which exist only when `EVAL_ENABLED=true`.
 - Order creation that needs an `Idempotency-Key`. The key and the order commit together.
 - The state machine, with a rule for who may make each move.
 - The signed payment webhook, and a mock provider that calls it the way a real one would.
@@ -28,7 +36,7 @@ How Tomato Live was built, in order, with the problems found and how each requir
 - One atomic Redis script per ping, and a nearest-rider search that ignores anyone silent for 60 seconds.
 - A queue worker that locks the order, reserves the rider's slot and makes the offer in one transaction.
 - Offer expiry after 30 seconds, then the next nearest rider.
-- A sweep every 2 seconds that recovers anything a lost job or a crash leaves behind.
+- A sweep, every 2 seconds while there is work, that recovers anything a lost job or a crash leaves behind.
 
 ## 5. Live tracking and AI support (M5, M7)
 
@@ -44,7 +52,7 @@ How Tomato Live was built, in order, with the problems found and how each requir
 
 ## 7. Tests and simulator (G1, G2)
 
-- 55 tests that run against a real Postgres and Redis, because races do not show up against mocks.
+- 56 tests that run against a real Postgres and Redis, because races do not show up against mocks.
 - `npm run simulate`, which drives the public API with moving riders. It fails on any double assignment, capacity breach, unassigned order or failed request.
 
 ## 8. Problems found and fixed
@@ -55,6 +63,9 @@ How Tomato Live was built, in order, with the problems found and how each requir
 | New orders waited behind old ones nobody could reach | Running the tests again on a database full of old orders | The sweep handled the oldest orders first | New orders go first, and old ones retry less often |
 | A rider coming online did not trigger a retry | Repeated test runs | While fixing the problem above, a query was written that Postgres rejected. The error was only logged | Corrected the query. The dispatch, API and tracking tests now also fail if any background error is logged |
 | With Redis down, requests took 10 seconds or more | Stopping Redis on purpose while writing these docs | Each request kept waiting for Redis to come back | Redis commands now give up after 2 seconds |
+| An idle app moved about 12 GB a month to and from the database. Render and Supabase each allow 5 GB | Measured the traffic, because the site has to stay up until 31 January | The queue and the sweep asked Postgres for work every second or two | Work now wakes the queue directly, and the database is checked every 30 seconds when idle. Idle traffic is about 0.8 GB a month |
+| All tests were skipped on a Windows PC with "password authentication failed" | First `npm test` on that PC | Something else on the PC, most likely another Postgres, answered on port 5432 instead of the one in Docker | Compose now uses ports 15432 and 16379, and the tests follow |
+| One test failed after many runs on the same database | Repeating the whole suite | It looked for its order in the list of late orders, which shows the 500 latest. Earlier runs had left more than that | The test now makes its order late enough to be near the top |
 
 ## 9. Results
 
@@ -63,28 +74,50 @@ Checked on a development machine on 22 December 2026.
 | Check | Result |
 | --- | --- |
 | Type check | No errors |
-| Tests | 55 of 55 passed |
+| Tests | 56 of 56 passed |
 | `npm audit` | 0 known vulnerabilities |
 | Simulator: 300 orders in 2 minutes, 100 riders, app limited to a tenth of a CPU | Passed |
 
-Simulator details, from the final code:
+Simulator details:
 
 | Measure | Value |
 | --- | --- |
 | Orders delivered | 300 of 300 |
 | Double assignments or capacity breaches | 0 |
-| Failed requests | 0 of 19,789 |
-| READY to accepted by a rider | median 1.0 s, 95% within 12.8 s, longest 41.8 s |
-| API response time | median 7 ms, 95% within 909 ms |
+| Failed requests | 0 of 20,665 |
+| READY to accepted by a rider | median 0.8 s, 95% within 4.6 s, longest 31.4 s |
+| API response time | median 4 ms, 95% within 390 ms |
 | Tracking streams that saw the delivery | 30 of 30 |
 
-This run began seconds after the app first started on a new, empty database, and its first 30 seconds were slow. An earlier run on a database already in use had 95% of orders accepted within 4.6 seconds. It is worth sending the live deployment a short simulator run before any timed test.
+This is the latest of several runs. All complete runs passed. The slowest had 95% of orders accepted within 12.8 seconds, before the change that made the app quieter.
+
+With `--ignore 0`, two runs of 200 and 400 orders at full speed had every order accepted within 1.0 second, and no offer expired.
 
 Waits over 30 seconds are orders whose first offer was ignored until it timed out. The simulator ignores some offers on purpose.
 
+### On a Windows PC with Docker
+
+These runs used `docker compose up --build` on 22 December 2026, with 200 orders and 100 riders in 2 minutes.
+
+| Measure | First run, some offers ignored | Second run, `--ignore 0` |
+| --- | --- | --- |
+| Orders delivered | 200 of 200 | 200 of 200 |
+| Rule breaches | 0 | 0 |
+| Failed requests | 0 of 20,699 | 0 of 18,219 |
+| READY to accepted by a rider | median 0.7 s, 95% within 30.2 s, longest 31.5 s | median 0.6 s, 95% within 1.0 s, longest 1.1 s |
+| API response time | median 10 ms, 95% within 26 ms | median 9 ms, 95% within 26 ms |
+| Tracking streams that saw the delivery | 20 of 20 | 20 of 20 |
+
+The 30-second waits in the first run raised the question of whether dispatch was slow. It was not: they went away once riders stopped ignoring offers. The simulator now reports how many offers were ignored.
+
+`npm test` on the same PC, with Postgres and Redis from Docker: 56 of 56 tests passed in 33 seconds.
+
 ## 10. Still to do
 
-- [ ] Push to GitHub and check that CI passes. CI also builds the Docker image, which has not been built yet.
+- [x] First push to GitHub.
+- [x] Build and run the Docker image.
+- [x] Run the 56 tests on the Windows PC.
+- [ ] Check that CI passes on GitHub.
 - [ ] Deploy to Render and Supabase, following the [README](../README.md#deploy-for-free).
 - [ ] Run the simulator against the live URL and add the result here.
 - [ ] Optional: set the `AI_` variables. Without them, support answers come from templates.

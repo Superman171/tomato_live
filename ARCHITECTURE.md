@@ -19,7 +19,7 @@ flowchart LR
     gateway[Realtime gateway, SSE]
     support[AI support]
     worker[Dispatch worker]
-    sweep[Sweeps, every 2 s and 5 s]
+    sweep[Sweeps: orders and offers, offline riders]
   end
 
   subgraph pg[Postgres: the authority]
@@ -74,11 +74,11 @@ Every API route, including the rider and support routes, is rate limited through
 | `src/modules/orders` | Creation, idempotency, state machine | Postgres, queue |
 | `src/modules/payments` | Signature check, webhook, mock provider | `orders` |
 | `src/modules/riders` | Location store, offer endpoints | Redis, `dispatch` |
-| `src/modules/dispatch` | Choosing a rider, offers, surge | Postgres, Redis, queue |
+| `src/modules/dispatch` | Choosing a rider, offers, surge, sweeps | Postgres, Redis, queue |
 | `src/modules/tracking` | SSE stream, ETA | Redis pub/sub, Postgres |
 | `src/modules/support` | AI answers, delay reasons | Postgres, Redis, AI provider |
 | `src/modules/ops` | Late orders, surge view, releasing a stuck order | `support`, `dispatch` |
-| `src/modules/eval` | Test hook, registered only when `EVAL_ENABLED=true` | Postgres, Redis |
+| `src/modules/eval` | Test hook and test logins, only when `EVAL_ENABLED=true` | Postgres, Redis |
 
 ## Order lifecycle
 
@@ -252,7 +252,7 @@ Money is stored as whole paise, so there are no rounding errors. The full schema
 
 | Failure | What happens |
 | --- | --- |
-| App crashes during dispatch | The transaction is undone. The sweep, every 2 seconds, finds the order and tries again |
+| App crashes during dispatch | The transaction is undone. The sweep, every 2 seconds while there is work and every 30 seconds when idle, finds the order and tries again |
 | A queue job is lost or late | The same sweep dispatches overdue orders and expires overdue offers |
 | Redis is emptied | Riders reappear with their next ping, and waiting orders are then assigned |
 | Redis is down | Pings, tracking and dispatch stop until it returns. Orders and payments keep working without rate limits, up to 2 seconds slower |
@@ -284,13 +284,13 @@ flowchart LR
   web -->|TLS, session pooler| db
 ```
 
-Every part has a free plan. The monitor stops the free app from sleeping. The setup is in [render.yaml](render.yaml), and the steps are in the [README](README.md#deploy-for-free).
+Every part has a free plan. Render and Supabase each include 5 GB of outbound data a month, so the app goes quiet when there is nothing to do: jobs are started by a wake-up call inside the app, and the queue and sweep check the database only every 30 seconds (`IDLE_POLL_SECONDS`). The monitor stops the free app from sleeping. The setup is in [render.yaml](render.yaml), and the steps are in the [README](README.md#deploy-for-free).
 
-## Main decisions
+## Trade-offs
 
 | Decision | Why | Cost |
 | --- | --- | --- |
-| Job queue in Postgres, not Redis | A job commits together with the change that caused it, and free Redis plans do not save data to disk | More load on Postgres |
+| Job queue in Postgres, not Redis | A job commits together with the change that caused it, and free Redis plans do not save data to disk | More load on Postgres, and polling has to be slow when idle |
 | One deployable | The brief allows it, and it is simpler to run for free | The API and workers share one CPU |
 | Offers reserve a slot | Capacity cannot be exceeded by accepting several offers | A rider who ignores an offer holds a slot for up to 30 seconds |
 | SSE, not WebSocket | Tracking only flows one way, and it works over plain HTTP | Browsers must send the token in the URL |

@@ -3,7 +3,7 @@
  * deliver while orders arrive at a steady rate. Exits 1 if any dispatch rule is broken.
  *
  *   npm run simulate                                   200 orders, 100 riders, local server
- *   npm run simulate -- --url https://app.example.com --orders 300 --minutes 2
+ *   npx tsx scripts/simulate.ts --url https://app.example.com --orders 300 --minutes 2
  */
 import { createHmac, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
@@ -60,6 +60,8 @@ async function call(method: string, path: string, token?: string, body?: unknown
 const orders = new Map<string, Tracked>();
 const breaches: string[] = [];
 let running = true;
+/** Offers riders let lapse on purpose. Each makes its order wait about 30 seconds. */
+let ignored = 0;
 
 class Rider {
   private at: Point = randomPointNear(near, 2_000);
@@ -86,7 +88,8 @@ class Rider {
         for (const offer of json.offers) {
           if (this.handled.has(offer.offer_id)) continue;
           this.handled.add(offer.offer_id);
-          if (Math.random() >= num(args.ignore)) void this.accept(offer.offer_id, offer.order_id);
+          if (Math.random() < num(args.ignore)) ignored++;
+          else void this.accept(offer.offer_id, offer.order_id);
         }
       }
       await sleep(1_000);
@@ -224,6 +227,7 @@ Orders placed        ${list.length}/${ORDERS}
 Never assigned       ${unassigned}
 Delivered            ${list.filter((o) => o.delivered).length}
 READY to accepted    median ${percentile(waits, 0.5).toFixed(1)}s, p95 ${percentile(waits, 0.95).toFixed(1)}s, max ${percentile(waits, 1).toFixed(1)}s
+Offers ignored       ${ignored} on purpose, each adds about 30s to its order
 API latency          median ${percentile(latencies, 0.5).toFixed(0)}ms, p95 ${percentile(latencies, 0.95).toFixed(0)}ms over ${latencies.length} requests
 Failed requests      ${failures}
 Tracking streams     ${stream.opened} opened, ${stream.events} events, ${stream.locations} locations, ${stream.delivered} saw DELIVERED

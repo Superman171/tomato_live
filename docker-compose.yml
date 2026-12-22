@@ -8,18 +8,17 @@ services:
       JWT_SECRET: local-development-only-secret-0123456789
       PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
       EVAL_ENABLED: "true"
-      ADMIN_EMAIL: admin@example.com
-      ADMIN_PASSWORD: local-admin-password
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
   postgres:
     image: postgres:17-alpine
     environment: { POSTGRES_USER: tomato, POSTGRES_PASSWORD: tomato, POSTGRES_DB: tomato }
-    ports: ["5432:5432"]
+    # Not 5432, so a Postgres already installed on this computer does not get in the way.
+    ports: ["15432:5432"]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U tomato"], interval: 2s, timeout: 3s, retries: 20 }
   redis:
     image: redis:7-alpine
     command: redis-server --maxmemory-policy noeviction
-    ports: ["6379:6379"]
+    ports: ["16379:6379"]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, timeout: 3s, retries: 20 }

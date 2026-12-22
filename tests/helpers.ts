@@ -3,6 +3,9 @@ import { buildApp, type App } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import type { Point } from '../src/lib/geo.js';
 
+// docker-compose.yml publishes these ports. CI runs its services on the standard ones.
+const [PG_PORT, REDIS_PORT] = process.env.CI ? [5432, 6379] : [15432, 16379];
+
 export const SECRET = 'whsec_aiopen_r2_test';
 export const ADMIN = { email: 'admin@test.local', password: 'admin-password' };
 
@@ -14,8 +17,8 @@ export const backgroundErrors: unknown[] = [];
 export async function startApp(overrides: Record<string, string> = {}): Promise<App> {
   const app = await buildApp(loadConfig({
     LOG_LEVEL: 'silent',
-    DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://tomato:tomato@localhost:5432/tomato_test',
-    REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/1',
+    DATABASE_URL: process.env.TEST_DATABASE_URL ?? `postgres://tomato:tomato@localhost:${PG_PORT}/tomato_test`,
+    REDIS_URL: process.env.TEST_REDIS_URL ?? `redis://localhost:${REDIS_PORT}/1`,
     DATABASE_POOL_MAX: '20',
     JWT_SECRET: 'test-secret-test-secret-test-secret-test',
     PAYMENT_WEBHOOK_SECRET: SECRET,
