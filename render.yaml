@@ -1,0 +1,28 @@
+# Render Blueprint: app and Redis on free plans in one region. Postgres is on Supabase (same region).
+services:
+  - type: web
+    name: tomato-live
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - { key: DATABASE_URL, sync: false }
+      - { key: DATABASE_SSL, value: "true" }
+      - { key: DATABASE_POOL_MAX, value: "8" }
+      - key: REDIS_URL
+        fromService: { type: keyvalue, name: tomato-redis, property: connectionString }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: PAYMENT_WEBHOOK_SECRET, value: whsec_aiopen_r2_test }
+      - { key: EVAL_ENABLED, value: "true" }
+      - { key: ADMIN_EMAIL, sync: false }
+      - { key: ADMIN_PASSWORD, sync: false }
+      - { key: AI_BASE_URL, sync: false }
+      - { key: AI_API_KEY, sync: false }
+      - { key: AI_MODEL, sync: false }
+  - type: keyvalue
+    name: tomato-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
