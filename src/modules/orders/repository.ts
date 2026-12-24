@@ -83,13 +83,21 @@ export async function findOrder(q: Queryable, id: string): Promise<Order | null>
   return rows[0] ? toOrder(rows[0]) : null;
 }
 
-/** Row lock on the order. Every transaction takes locks in this order: order, offer, rider. */
+/**
+ * Row lock on the order. Every transaction takes locks in this order: order, offer, rider.
+ * False when there is no such order.
+ */
+export async function lockOrderRow(tx: Queryable, id: string): Promise<boolean> {
+  if (!isUuid(id)) return false;
+  const { rowCount } = await tx.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [id]);
+  return rowCount === 1;
+}
+
+/** Locks the order, then reads it. */
 export async function lockOrder(tx: Queryable, id: string): Promise<Order | null> {
-  if (!isUuid(id)) return null;
   // Two statements on purpose. A SELECT ... FOR UPDATE that waited would still judge the offers
   // subquery by the snapshot it took before waiting. The second statement gets a fresh one.
-  const { rowCount } = await tx.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [id]);
-  return rowCount ? findOrder(tx, id) : null;
+  return (await lockOrderRow(tx, id)) ? findOrder(tx, id) : null;
 }
 
 export async function listOrders(q: Queryable, where: string, params: unknown[]): Promise<Order[]> {

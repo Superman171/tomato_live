@@ -3,7 +3,7 @@ import { withTx, type Tx } from '../../lib/db.js';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import type { Queue } from '../../lib/queue.js';
 import { isUuid } from '../../lib/schemas.js';
-import { lockOrder } from '../orders/repository.js';
+import { lockOrder, lockOrderRow } from '../orders/repository.js';
 
 type Closed = 'EXPIRED' | 'REJECTED' | 'CANCELLED';
 
@@ -48,7 +48,7 @@ export class OfferService {
   async accept(riderId: string, offerId: string): Promise<{ offer_id: string; order_id: string; rider_id: string; status: 'ACCEPTED' }> {
     const orderId = await this.orderOf(offerId);
     await withTx(this.ctx.db, async (tx) => {
-      await lockOrder(tx, orderId);
+      await lockOrderRow(tx, orderId);
       const offer = await this.ownOffer(tx, riderId, offerId);
       if (offer.status === 'ACCEPTED') return;
       if (offer.status !== 'PENDING') throw this.closed(offer.status);
@@ -77,8 +77,12 @@ export class OfferService {
 
   /** Safe to run late, early, twice, or alongside an accept: whichever takes the order lock first wins. */
   async expire(offerId: string): Promise<void> {
-    const orderId = await this.orderOf(offerId);
-    await this.close(orderId, async (tx) => {
+    // Most offers are accepted long before this runs, so look before taking the lock.
+    const due = await this.ctx.db.query(
+      `SELECT order_id FROM offers WHERE id = $1 AND status = 'PENDING' AND expires_at <= clock_timestamp()`, [offerId],
+    );
+    if (!due.rows[0]) return;
+    await this.close(due.rows[0].order_id, async (tx) => {
       const { rows } = await tx.query(
         `SELECT 1 FROM offers WHERE id = $1 AND status = 'PENDING' AND expires_at <= clock_timestamp()`, [offerId],
       );
@@ -107,7 +111,7 @@ export class OfferService {
 
   private async close(orderId: string, decide: (tx: Tx) => Promise<Closed | null>): Promise<void> {
     const closed = await withTx(this.ctx.db, async (tx) => {
-      await lockOrder(tx, orderId);
+      await lockOrderRow(tx, orderId);
       const as = await decide(tx);
       if (!as) return false;
       await releaseOffer(tx, this.ctx.queue, orderId, as);

@@ -83,6 +83,14 @@ describe('auth and errors', () => {
     expect((await c.status(order, 'CANCELLED', restaurant!)).status).toBe(200);
   });
 
+  it('refuses a token once it expires, even if it was accepted before', async () => {
+    const { customers: [customer] } = await c.actors({});
+    const token = app.jwt.sign({ sub: customer!.id, role: 'customer' }, { expiresIn: '1s' });
+    expect((await c.call('GET', '/api/orders', token)).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 2_100));
+    expectError(await c.call('GET', '/api/orders', token), 401, 'UNAUTHORIZED');
+  });
+
   it('keeps people out of orders and riders that are not theirs', async () => {
     const { customers, restaurants, riders } = await c.actors({ customers: 2, restaurants: 2, riders: 2 });
     const { body: order } = await c.place(customers[0]!, restaurants[0]!);

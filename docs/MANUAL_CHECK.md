@@ -1,6 +1,6 @@
 # Check the brief by hand
 
-These steps check the live site against three parts of the brief: "Architecture expected", "Required contract" and "Test hooks". They take about 10 minutes.
+These steps check the live site against three parts of the brief: "Architecture expected", "Required contract" and "Test hooks". They take about 10 minutes. For requirements M1 to M7, G1 and G2, see [REQUIREMENTS_CHECK.md](REQUIREMENTS_CHECK.md).
 
 Use **PowerShell 7** (`pwsh`, the VS Code terminal). Paste one block at a time, in order, in the same window. Each check says what you should see.
 

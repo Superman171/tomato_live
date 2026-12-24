@@ -8,7 +8,8 @@ TypeScript, Fastify, Postgres and Redis, in one deployable. API docs are at `/do
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the parts fit together, with diagrams
 - [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md): how it was built, the problems found, test results and where each requirement is checked
-- [docs/MANUAL_CHECK.md](docs/MANUAL_CHECK.md): steps to check the live site against the brief by hand
+- [docs/REQUIREMENTS_CHECK.md](docs/REQUIREMENTS_CHECK.md): steps to check requirements M1 to M7, G1 and G2 by hand, with the output of each
+- [docs/MANUAL_CHECK.md](docs/MANUAL_CHECK.md): steps to check the architecture, contract and test hooks by hand
 
 ## Run it
 
@@ -87,7 +88,7 @@ Start the app first. `npm run simulate` also works when you need no options. It 
 | Live deployment | Done: https://tomato-live-87ag.onrender.com |
 | Frontend | Not built. The brief makes it optional |
 
-Test results are in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#10-results).
+Test results are in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#11-results).
 
 ## AI usage log
 
@@ -114,7 +115,7 @@ I used Claude (Opus 5.6) throughout. In short: **Claude wrote the code, the test
 | --- | --- |
 | 22 Dec 2026 | Wrote the plan, the design, all the code, the tests, the simulator and the documents. Ran the tests and the load tests, including on the live site. Committed the first version, and fixed the problems listed in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#8-problems-found-and-fixed) |
 | 23 Dec 2026 | Wrote the row level security migration and its test |
-| 24 Dec 2026 | Rewrote this log at my request, from the record of our work. Wrote the steps in [docs/MANUAL_CHECK.md](docs/MANUAL_CHECK.md) and tried them on the live site. Refactored the code into smaller files at my request, with no change to the API |
+| 24 Dec 2026 | Rewrote this log at my request, from the record of our work. Wrote the steps in [docs/MANUAL_CHECK.md](docs/MANUAL_CHECK.md) and [docs/REQUIREMENTS_CHECK.md](docs/REQUIREMENTS_CHECK.md) and tried them on the live site. Refactored the code into smaller files at my request, with no change to the API. Optimized it at my request: fewer database trips per order and two new indexes, measured before and after in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#10-optimization) |
 
 The app itself can also use an AI model to word support answers. See [AI support](#ai-support).
 

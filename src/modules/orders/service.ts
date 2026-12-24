@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Ctx } from '../../context.js';
 import { withTx, type Tx } from '../../lib/db.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { toRupees } from '../../lib/money.js';
 import { isUuid } from '../../lib/schemas.js';
 import type { Actor } from '../auth/auth.js';
 import { releaseOffer } from '../dispatch/offers.js';
@@ -15,6 +16,13 @@ const PROMISE_BUFFER_SECONDS = 600;
 
 const TIMESTAMP_COLUMN: Partial<Record<OrderStatus, string>> = {
   ACCEPTED: 'accepted_at', READY: 'ready_at', PICKED_UP: 'picked_up_at', DELIVERED: 'delivered_at', CANCELLED: 'cancelled_at',
+};
+
+/** What else changes on the order row with each move. $6 is the promised delivery time in seconds from now. */
+const ALSO_SET: Partial<Record<OrderStatus, string>> = {
+  ACCEPTED: ', promised_at = clock_timestamp() + make_interval(secs => $6)',
+  READY: ', next_dispatch_at = clock_timestamp()',
+  CANCELLED: `, rider_id = NULL, payment_status = CASE payment_status WHEN 'PAID' THEN 'REFUND_PENDING' ELSE payment_status END`,
 };
 
 function canonical(value: unknown): unknown {
@@ -38,7 +46,7 @@ export class OrderService {
    */
   async create(customerId: string, key: string, input: CreateOrderInput): Promise<{ order: Order; items: OrderItem[]; replayed: boolean }> {
     const hash = createHash('sha256').update(JSON.stringify(canonical(input))).digest('hex');
-    const { orderId, replayed } = await withTx(this.ctx.db, async (tx) => {
+    const { orderId, items } = await withTx(this.ctx.db, async (tx) => {
       const id = randomUUID();
       const claimed = await tx.query(
         `INSERT INTO idempotency_keys (customer_id, key, request_hash, order_id) VALUES ($1,$2,$3,$4)
@@ -50,46 +58,46 @@ export class OrderService {
         if (rows[0].request_hash !== hash) {
           throw new AppError(422, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request body');
         }
-        return { orderId: rows[0].order_id as string, replayed: true };
+        return { orderId: rows[0].order_id as string, items: null };
       }
-      await this.insertOrder(tx, id, customerId, input);
-      return { orderId: id, replayed: false };
+      return { orderId: id, items: await this.insertOrder(tx, id, customerId, input) };
     });
     const order = await findOrder(this.ctx.db, orderId);
-    return { order: order!, items: await findItems(this.ctx.db, orderId), replayed };
+    return { order: order!, items: items ?? (await findItems(this.ctx.db, orderId)), replayed: items === null };
   }
 
-  private async insertOrder(tx: Tx, id: string, customerId: string, input: CreateOrderInput): Promise<void> {
+  private async insertOrder(tx: Tx, id: string, customerId: string, input: CreateOrderInput): Promise<OrderItem[]> {
     if (!isUuid(input.restaurant_id)) throw notFound('Restaurant');
-    const restaurant = (await tx.query(
-      'SELECT r.id, u.is_eval FROM restaurants r JOIN users u ON u.id = r.id WHERE r.id = $1', [input.restaurant_id],
+    // The restaurant, and the address saved on the customer's account.
+    const found = (await tx.query(
+      `SELECT u.is_eval, c.lat, c.lng FROM restaurants r JOIN users u ON u.id = r.id LEFT JOIN users c ON c.id = $2 WHERE r.id = $1`,
+      [input.restaurant_id, customerId],
     )).rows[0];
-    if (!restaurant) throw notFound('Restaurant');
+    if (!found) throw notFound('Restaurant');
+    const drop = input.drop ?? { lat: found.lat, lng: found.lng };
+    if (drop.lat === null || drop.lng === null) throw badRequest('drop is required: this account has no saved address');
 
-    let drop = input.drop;
-    if (!drop) {
-      const c = (await tx.query('SELECT lat, lng FROM users WHERE id = $1', [customerId])).rows[0];
-      if (!c || c.lat === null || c.lng === null) throw badRequest('drop is required: this account has no saved address');
-      drop = { lat: c.lat, lng: c.lng };
-    }
-
-    const lines = await priceItems(tx, input, restaurant.is_eval);
+    const lines = await priceItems(tx, input, found.is_eval);
     const total = lines.reduce((sum, l) => sum + l.quantity * l.pricePaise, 0);
     if (total > 100_000_000) throw badRequest('Order total is too large');
 
+    // The order, its first event and its lines in one trip to the database.
     await tx.query(
-      `INSERT INTO orders (id, customer_id, restaurant_id, total_paise, drop_lat, drop_lng) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [id, customerId, input.restaurant_id, total, drop.lat, drop.lng],
+      `WITH placed AS (
+         INSERT INTO orders (id, customer_id, restaurant_id, total_paise, drop_lat, drop_lng) VALUES ($1,$2,$3,$4,$5,$6)
+         RETURNING id, customer_id
+       ), logged AS (
+         INSERT INTO order_events (order_id, from_status, to_status, actor_role, actor_id)
+         SELECT id, NULL, 'PLACED', 'customer', customer_id FROM placed
+       )
+       INSERT INTO order_items (order_id, line, name, quantity, price_paise)
+       SELECT placed.id, l.* FROM placed, unnest($7::int[], $8::text[], $9::int[], $10::int[]) AS l`,
+      [
+        id, customerId, input.restaurant_id, total, drop.lat, drop.lng,
+        lines.map((_, i) => i), lines.map((l) => l.name), lines.map((l) => l.quantity), lines.map((l) => l.pricePaise),
+      ],
     );
-    await tx.query(
-      `INSERT INTO order_items (order_id, line, name, quantity, price_paise)
-       SELECT $1, * FROM unnest($2::int[], $3::text[], $4::int[], $5::int[])`,
-      [id, lines.map((_, i) => i), lines.map((l) => l.name), lines.map((l) => l.quantity), lines.map((l) => l.pricePaise)],
-    );
-    await tx.query(
-      `INSERT INTO order_events (order_id, from_status, to_status, actor_role, actor_id) VALUES ($1, NULL, 'PLACED', 'customer', $2)`,
-      [id, customerId],
-    );
+    return lines.map((l) => ({ name: l.name, quantity: l.quantity, price: toRupees(l.pricePaise) }));
   }
 
   async getFor(actor: Actor, id: string): Promise<Order> {
@@ -121,31 +129,25 @@ export class OrderService {
 
   /** Applies a legal move to a locked order, with its side effects. Call afterTransition once committed. */
   async transition(tx: Tx, order: Order, to: OrderStatus, actor: { id: string | null; role: string }): Promise<void> {
-    const { rowCount } = await tx.query(
-      `UPDATE orders SET status = $3, ${TIMESTAMP_COLUMN[to]} = clock_timestamp() WHERE id = $1 AND status = $2`,
-      [order.id, order.status, to],
-    );
-    if (rowCount !== 1) throw conflict('INVALID_TRANSITION', 'The order changed while this request was running');
-    await tx.query(
-      'INSERT INTO order_events (order_id, from_status, to_status, actor_role, actor_id) VALUES ($1,$2,$3,$4,$5)',
-      [order.id, order.status, to, actor.role, actor.id],
-    );
-
+    const params: unknown[] = [order.id, order.status, to, actor.role, actor.id];
     if (to === 'ACCEPTED') {
       const eta = etaSeconds({ ...order, status: 'ACCEPTED', acceptedAt: new Date() }, null) ?? 0;
-      await tx.query(`UPDATE orders SET promised_at = clock_timestamp() + make_interval(secs => $2) WHERE id = $1`, [order.id, eta + PROMISE_BUFFER_SECONDS]);
+      params.push(eta + PROMISE_BUFFER_SECONDS);
     }
-    if (to === 'READY') {
-      await tx.query('UPDATE orders SET next_dispatch_at = clock_timestamp() WHERE id = $1', [order.id]);
-      await this.ctx.queue.send('dispatch-order', { orderId: order.id }, { tx });
-    }
-    if (to === 'CANCELLED') {
-      await releaseOffer(tx, this.ctx.queue, order.id, 'CANCELLED');
-      await tx.query(
-        `UPDATE orders SET rider_id = NULL, payment_status = CASE payment_status WHEN 'PAID' THEN 'REFUND_PENDING' ELSE payment_status END WHERE id = $1`,
-        [order.id],
-      );
-    }
+    // The move and its event in one statement, so the order row is written once and stays locked for less time.
+    const { rowCount } = await tx.query(
+      `WITH moved AS (
+         UPDATE orders SET status = $3::text, ${TIMESTAMP_COLUMN[to]} = clock_timestamp()${ALSO_SET[to] ?? ''}
+         WHERE id = $1 AND status = $2::text RETURNING id
+       )
+       INSERT INTO order_events (order_id, from_status, to_status, actor_role, actor_id)
+       SELECT id, $2::text, $3::text, $4, $5 FROM moved`,
+      params,
+    );
+    if (rowCount !== 1) throw conflict('INVALID_TRANSITION', 'The order changed while this request was running');
+
+    if (to === 'READY') await this.ctx.queue.send('dispatch-order', { orderId: order.id }, { tx });
+    if (to === 'CANCELLED') await releaseOffer(tx, this.ctx.queue, order.id, 'CANCELLED');
     if (to === 'DELIVERED' && order.riderId) {
       await tx.query('UPDATE riders SET load = load - 1 WHERE id = $1', [order.riderId]);
       await this.ctx.queue.send('rider-available', { riderId: order.riderId }, { tx });

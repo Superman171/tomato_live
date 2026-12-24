@@ -122,8 +122,8 @@ sequenceDiagram
   rect rgba(120, 160, 220, 0.15)
     Note over W,PG: one transaction
     W->>PG: lock order, check it is still waiting
-    W->>PG: load + 1 only if load is below capacity
-    W->>PG: insert offer, add expiry job for 30 s
+    W->>PG: load + 1 only if load is below capacity, and insert the offer
+    W->>PG: add expiry job for 30 s
   end
   Rider->>API: GET offers
   API-->>Rider: offer_id, order_id
@@ -247,7 +247,7 @@ erDiagram
   users ||--o{ idempotency_keys : "sends"
 ```
 
-Money is stored as whole paise, so there are no rounding errors. The full schema is in [migrations/001_init.sql](migrations/001_init.sql). Row level security is on for every table with no policies, so only the app, which owns the tables, can read them. This matters on Supabase, which can publish tables through its own web API.
+Money is stored as whole paise, so there are no rounding errors. The schema is in [migrations](migrations). Row level security is on for every table with no policies, so only the app, which owns the tables, can read them. This matters on Supabase, which can publish tables through its own web API.
 
 ## When something fails
 
@@ -268,7 +268,7 @@ Money is stored as whole paise, so there are no rounding errors. The full schema
 
 - **App:** instances share nothing that matters, so more can be added. Workers and sweeps are safe to run in parallel because every decision is made under a database lock.
 - **Locations:** 5,000 riders pinging every 5 seconds is 1,000 small Redis writes a second. Past one Redis server, split the index by city.
-- **Postgres:** it sees orders and offers but never pings, so its load follows orders, not riders.
+- **Postgres:** it sees orders and offers but never pings, so its load follows orders, not riders. The exception is riders polling for offers, which is one short indexed query each time. The most used order lists each have an index, so they stay fast as orders pile up.
 
 ## Deployment
 

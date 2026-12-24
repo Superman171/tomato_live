@@ -11,7 +11,8 @@ import { AppError } from '../lib/errors.js';
 /** CORS, JWT, rate limiting and the OpenAPI docs. Must run before any route is added. */
 export async function registerPlugins(app: App, ctx: Ctx): Promise<void> {
   await app.register(cors, { origin: true, exposedHeaders: ['Idempotency-Replayed', 'Retry-After'] });
-  await app.register(jwt, { secret: ctx.config.JWT_SECRET, sign: { algorithm: 'HS256', expiresIn: '24h' }, verify: { algorithms: ['HS256'] } });
+  // Riders send the same token every second, so checked tokens are remembered until they expire.
+  await app.register(jwt, { secret: ctx.config.JWT_SECRET, sign: { algorithm: 'HS256', expiresIn: '24h' }, verify: { algorithms: ['HS256'], cache: 5_000 } });
   await app.register(rateLimit, {
     redis: ctx.redis,
     nameSpace: 'limit:',

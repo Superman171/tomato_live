@@ -68,14 +68,17 @@ export class Dispatcher {
     return withTx(this.ctx.db, async (tx) => {
       const order = await lockOrder(tx, orderId);
       if (order?.dispatchStatus !== 'SEARCHING') return 'order-taken';
-      const slot = await tx.query('UPDATE riders SET load = load + 1 WHERE id = $1 AND load < capacity', [rider.id]);
-      if (slot.rowCount !== 1) return 'rider-full';
+      // Reserves the slot and makes the offer in one statement. No free slot means no offer row.
       const { rows } = await tx.query(
-        `INSERT INTO offers (order_id, rider_id, distance_m, expires_at)
-         VALUES ($1, $2, $3, clock_timestamp() + make_interval(secs => $4)) RETURNING id`,
+        `WITH slot AS (UPDATE riders SET load = load + 1 WHERE id = $2 AND load < capacity RETURNING id)
+         INSERT INTO offers (order_id, rider_id, distance_m, expires_at)
+         SELECT $1, slot.id, $3, clock_timestamp() + make_interval(secs => $4) FROM slot RETURNING id`,
         [orderId, rider.id, Math.round(rider.distanceM), ttl],
       );
-      await tx.query('UPDATE orders SET batched_with = $2 WHERE id = $1', [orderId, rider.batchWith]);
+      if (!rows[0]) return 'rider-full';
+      if (order.batchedWith !== rider.batchWith) {
+        await tx.query('UPDATE orders SET batched_with = $2 WHERE id = $1', [orderId, rider.batchWith]);
+      }
       await this.ctx.queue.send('expire-offer', { offerId: rows[0].id }, { tx, delaySeconds: Math.ceil(ttl) });
       return 'offered';
     });
