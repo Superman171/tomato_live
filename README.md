@@ -8,6 +8,7 @@ TypeScript, Fastify, Postgres and Redis, in one deployable. API docs are at `/do
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the parts fit together, with diagrams
 - [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md): how it was built, the problems found, test results and where each requirement is checked
+- [docs/MANUAL_CHECK.md](docs/MANUAL_CHECK.md): steps to check the live site against the brief by hand
 
 ## Run it
 
@@ -86,14 +87,34 @@ Start the app first. `npm run simulate` also works when you need no options. It 
 | Live deployment | Done: https://tomato-live-87ag.onrender.com |
 | Frontend | Not built. The brief makes it optional |
 
-Test results are in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#9-results).
+Test results are in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#10-results).
 
 ## AI usage log
 
-| Date | Tool | What it did | What people did |
-| --- | --- | --- | --- |
-| 22 Dec 2026 | Claude (Opus 5.6) | Wrote the implementation plan, the design, all the code, the tests, the simulator and these documents. Ran the tests and load tests, including on the live site, committed the first version, and found and fixed the problems listed in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#8-problems-found-and-fixed) | Supplied the brief, required free hosting, allowed Postgres and Redis on separate platforms, asked for the architecture and build documents, created the repository, added the CI file and pushed. Ran the app, the simulator and all the tests on a Windows PC, and raised the question of how the site stays up until 31 January, which led to the lower database traffic. Set up the Supabase and Render accounts and deployed the app |
-| 23 Dec 2026 | Claude (Opus 5.6) | Turned on row level security for every table and added a test for it | Noticed the "Unrestricted" warning in Supabase and asked about it |
+I used Claude (Opus 5.6) throughout. In short: **Claude wrote the code, the tests and the documents. I set the constraints, questioned the choices, ran it on real machines, and deployed it.** Several of the fixes below exist because of what I asked or ran.
+
+### What I did, and what it changed
+
+| Date | What I did | What changed because of it |
+| --- | --- | --- |
+| 22 Dec 2026 | Set the rule that hosting must cost nothing, and asked whether Postgres and Redis could sit on different platforms | The design moved to Render for the app and Redis, and Supabase for Postgres |
+| 22 Dec 2026 | Proposed Vercel, then chose Render after comparing them | The dispatch worker and tracking streams run all the time, in one deployable |
+| 22 Dec 2026 | Questioned whether free hosting would really last until 31 January | Claude measured the idle traffic: about 12 GB a month against limits of 5 GB. It is now about 0.8 GB |
+| 22 Dec 2026 | Built and ran the Docker image for the first time, and ran the simulator twice against it | Confirmed that the image works. The long waits in my first run led to the ignored-offers line in the simulator report |
+| 22 Dec 2026 | Ran the full test suite on my Windows PC, where it failed to connect | Showed a port clash that Claude's own runs had missed. The published ports changed, and all the tests then passed |
+| 22 Dec 2026 | Asked for a separate architecture file and a record of every build step | [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md) |
+| 22 Dec 2026 | Created the repository, added the CI workflow and pushed every version | Tests are set to run on GitHub for each push |
+| 22 Dec 2026 | Set up Supabase and Render and deployed the app. The database first landed in Tokyo, so I created it again in Singapore | The [live site](https://tomato-live-87ag.onrender.com), with the app and its data in one region |
+| 23 Dec 2026 | Checked the live database and questioned the "Unrestricted" label on every table | Row level security on every table, and a test that keeps it on |
+| 24 Dec 2026 | Set up an UptimeRobot monitor that checks the site every 5 minutes and emails me if it goes down | The free app no longer goes to sleep between visits |
+
+### What Claude did
+
+| Date | Work |
+| --- | --- |
+| 22 Dec 2026 | Wrote the plan, the design, all the code, the tests, the simulator and the documents. Ran the tests and the load tests, including on the live site. Committed the first version, and fixed the problems listed in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#8-problems-found-and-fixed) |
+| 23 Dec 2026 | Wrote the row level security migration and its test |
+| 24 Dec 2026 | Rewrote this log at my request, from the record of our work. Wrote the steps in [docs/MANUAL_CHECK.md](docs/MANUAL_CHECK.md) and tried them on the live site. Refactored the code into smaller files at my request, with no change to the API |
 
 The app itself can also use an AI model to word support answers. See [AI support](#ai-support).
 
@@ -115,7 +136,7 @@ customer / restaurant / payment webhook        rider app                customer
 | Folder in `src/modules` | Responsibility |
 | --- | --- |
 | `auth` | Registration, login, JWT, roles |
-| `orders` | Creation, idempotency, state machine |
+| `orders` | Creation, pricing, menus, idempotency, state machine |
 | `payments` | Signature check, webhook, mock provider |
 | `riders` | Location store, offers endpoints |
 | `dispatch` | Dispatcher, offers, surge |
@@ -123,6 +144,8 @@ customer / restaurant / payment webhook        rider app                customer
 | `support` | AI answers, delay reasons |
 | `ops` | Delays, surge, releasing a stuck order |
 | `eval` | Test hook and test logins |
+
+What every request shares (JSON bodies, error format, sign-in, rate limits, docs) is in `src/http`. `src/app.ts` connects the parts.
 
 ### How is double assignment prevented?
 
@@ -210,7 +233,7 @@ Any OpenAI-compatible API with tool calling works: set `AI_BASE_URL`, `AI_API_KE
 
 1. Create a Supabase project in Singapore. The website may only offer "Asia-Pacific" and pick Tokyo, so name the region from a terminal: `npx supabase login`, then `npx supabase projects create tomato-live --region ap-southeast-1`. In the project settings, turn off the Data API, which this app does not use. Copy its **session pooler** connection string (port 5432).
 2. In Render, create a Blueprint from this repository. `render.yaml` sets up the app and Redis; paste the connection string as `DATABASE_URL`. The `AI_` settings are optional.
-3. Point a free uptime monitor at `/health` every 10 minutes and turn on its email alerts. It keeps Render awake and Supabase active, and tells you if the site goes down.
+3. Point a free uptime monitor at `/health` every 5 minutes and turn on its email alerts. It keeps Render awake and Supabase active, and tells you if the site goes down.
 4. Run the simulator against the live URL.
 
 ## Choices the brief left open

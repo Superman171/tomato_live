@@ -1,4 +1,5 @@
 import { withTx, type Db } from '../../lib/db.js';
+import { createAccount } from '../auth/accounts.js';
 import { hashPassword, type Role } from '../auth/auth.js';
 import { MENU } from './menu.js';
 
@@ -15,20 +16,11 @@ const ACCOUNTS: { email: string; role: Role; name: string; lat: number; lng: num
 export async function seedDemoAccounts(db: Db): Promise<void> {
   const passwordHash = await hashPassword(DEMO_PASSWORD);
   await withTx(db, async (tx) => {
-    for (const a of ACCOUNTS) {
-      const { rows } = await tx.query(
-        `INSERT INTO users (role, email, password_hash, name, lat, lng, is_eval) VALUES ($1,$2,$3,$4,$5,$6,true)
-         ON CONFLICT (email) DO NOTHING RETURNING id`,
-        [a.role, a.email, passwordHash, a.name, a.lat, a.lng],
-      );
-      if (!rows[0]) continue;
-      const id: string = rows[0].id;
-      if (a.role === 'rider') await tx.query('INSERT INTO riders (id, capacity) VALUES ($1, 2)', [id]);
-      if (a.role === 'restaurant') {
-        await tx.query('INSERT INTO restaurants (id, name, lat, lng) VALUES ($1,$2,$3,$4)', [id, a.name, a.lat, a.lng]);
-        for (const [name, price] of MENU) {
-          await tx.query('INSERT INTO menu_items (restaurant_id, name, price_paise) VALUES ($1,$2,$3)', [id, name, price]);
-        }
+    for (const account of ACCOUNTS) {
+      const id = await createAccount(tx, { ...account, passwordHash, isEval: true });
+      if (!id || account.role !== 'restaurant') continue;
+      for (const [name, price] of MENU) {
+        await tx.query('INSERT INTO menu_items (restaurant_id, name, price_paise) VALUES ($1,$2,$3)', [id, name, price]);
       }
     }
   });

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Ctx } from '../../context.js';
 import { withTx } from '../../lib/db.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
-import { isUuid } from '../../lib/schemas.js';
+import { toPaise } from '../../lib/money.js';
 import { lockOrder } from '../orders/repository.js';
 import type { OrderService } from '../orders/service.js';
 import { verify } from './signature.js';
@@ -30,7 +30,7 @@ export class PaymentService {
 
     const bodyHash = createHash('sha256').update(raw).digest('hex');
     const orderId = event.data.order_id;
-    const amountPaise = Math.round(event.data.amount * 100);
+    const amountPaise = toPaise(event.data.amount);
 
     const outcome = await withTx(this.ctx.db, async (tx): Promise<WebhookResult['outcome']> => {
       // Claiming the id and applying the payment commit together, so a failed attempt can be retried.
@@ -42,7 +42,7 @@ export class PaymentService {
         if (rows[0].body_hash !== bodyHash) throw conflict('EVENT_ID_REUSED', 'This event id was already used with a different body');
         return 'DUPLICATE';
       }
-      const order = isUuid(orderId) ? await lockOrder(tx, orderId) : null;
+      const order = await lockOrder(tx, orderId);
       if (!order) throw notFound('Order');
       if (amountPaise !== order.totalPaise) {
         throw new AppError(422, 'AMOUNT_MISMATCH', 'The payment amount does not equal the order total');

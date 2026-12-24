@@ -1,5 +1,7 @@
 import type { Queryable } from '../../lib/db.js';
 import type { Point } from '../../lib/geo.js';
+import { toRupees } from '../../lib/money.js';
+import { isUuid } from '../../lib/schemas.js';
 import type { OrderStatus } from './state-machine.js';
 
 export type DispatchStatus = 'NOT_STARTED' | 'SEARCHING' | 'OFFERED' | 'ASSIGNED';
@@ -74,13 +76,16 @@ function toOrder(row: any): Order {
   };
 }
 
+/** Null when there is no such order, including when the id is not a UUID at all. */
 export async function findOrder(q: Queryable, id: string): Promise<Order | null> {
+  if (!isUuid(id)) return null;
   const { rows } = await q.query(`${SELECT} WHERE o.id = $1`, [id]);
   return rows[0] ? toOrder(rows[0]) : null;
 }
 
 /** Row lock on the order. Every transaction takes locks in this order: order, offer, rider. */
 export async function lockOrder(tx: Queryable, id: string): Promise<Order | null> {
+  if (!isUuid(id)) return null;
   // Two statements on purpose. A SELECT ... FOR UPDATE that waited would still judge the offers
   // subquery by the snapshot it took before waiting. The second statement gets a fresh one.
   const { rowCount } = await tx.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [id]);
@@ -94,5 +99,5 @@ export async function listOrders(q: Queryable, where: string, params: unknown[])
 
 export async function findItems(q: Queryable, orderId: string): Promise<OrderItem[]> {
   const { rows } = await q.query('SELECT name, quantity, price_paise FROM order_items WHERE order_id = $1 ORDER BY line', [orderId]);
-  return rows.map((r) => ({ name: r.name, quantity: r.quantity, price: r.price_paise / 100 }));
+  return rows.map((r) => ({ name: r.name, quantity: r.quantity, price: toRupees(r.price_paise) }));
 }

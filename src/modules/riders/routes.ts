@@ -3,12 +3,11 @@ import { z } from 'zod';
 import type { App } from '../../app.js';
 import type { Ctx } from '../../context.js';
 import { forbidden, notFound } from '../../lib/errors.js';
-import { errorResponses, lat, lng, point } from '../../lib/schemas.js';
+import { bearer, errorResponses, lat, lng, point } from '../../lib/schemas.js';
 import { actorOf, requireRole } from '../auth/auth.js';
 import type { OfferService } from '../dispatch/offers.js';
 
 export function riderRoutes(app: App, ctx: Ctx, offers: OfferService): void {
-  const security = [{ bearer: [] }];
   const params = z.object({ id: z.string() });
   const offerParams = z.object({ id: z.string(), offerId: z.string() });
   const isRider = requireRole('rider');
@@ -25,7 +24,7 @@ export function riderRoutes(app: App, ctx: Ctx, offers: OfferService): void {
       tags: ['riders'],
       summary: 'Send a location ping',
       description: 'Send one every 5 seconds. A rider silent for 60 seconds goes offline and gets no offers.',
-      security, params,
+      security: bearer, params,
       body: z.object({ lat, lng }),
       response: { 200: z.object({ ok: z.literal(true) }), ...errorResponses(400, 401, 403) },
     },
@@ -41,7 +40,7 @@ export function riderRoutes(app: App, ctx: Ctx, offers: OfferService): void {
   app.get('/api/riders/:id/offers', {
     onRequest: self,
     schema: {
-      tags: ['riders'], summary: 'Live offers for this rider', security, params,
+      tags: ['riders'], summary: 'Live offers for this rider', security: bearer, params,
       response: { 200: z.object({ offers: z.array(z.object({ offer_id: z.string(), order_id: z.string() })) }), ...errorResponses(401, 403) },
     },
   }, async (req) => ({ offers: await offers.listLive(req.params.id) }));
@@ -52,7 +51,7 @@ export function riderRoutes(app: App, ctx: Ctx, offers: OfferService): void {
       tags: ['riders'],
       summary: 'Accept an offer',
       description: 'No body needed. Returns 409 OFFER_EXPIRED after 30 seconds. Repeating a successful accept returns 200.',
-      security, params: offerParams,
+      security: bearer, params: offerParams,
       response: {
         200: z.object({ offer_id: z.string(), order_id: z.string(), rider_id: z.string(), status: z.literal('ACCEPTED') }),
         ...errorResponses(401, 403, 404, 409),
@@ -63,7 +62,7 @@ export function riderRoutes(app: App, ctx: Ctx, offers: OfferService): void {
   app.post('/api/riders/:id/offers/:offerId/reject', {
     onRequest: self,
     schema: {
-      tags: ['riders'], summary: 'Turn an offer down so the next rider gets it at once', security, params: offerParams,
+      tags: ['riders'], summary: 'Turn an offer down so the next rider gets it at once', security: bearer, params: offerParams,
       response: { 200: z.object({ ok: z.literal(true) }), ...errorResponses(401, 403, 404, 409) },
     },
   }, async (req) => {
@@ -74,7 +73,7 @@ export function riderRoutes(app: App, ctx: Ctx, offers: OfferService): void {
   app.get('/api/riders/:id', {
     onRequest: requireRole('rider', 'admin'),
     schema: {
-      tags: ['riders'], summary: 'Rider load and online state', security, params,
+      tags: ['riders'], summary: 'Rider load and online state', security: bearer, params,
       response: {
         200: z.object({
           id: z.string(), capacity: z.number(), load: z.number().describe('Active orders plus live offers'),

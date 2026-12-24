@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { App } from '../../app.js';
 import type { Ctx } from '../../context.js';
 import { forbidden } from '../../lib/errors.js';
-import { errorResponses } from '../../lib/schemas.js';
+import { toRupees } from '../../lib/money.js';
+import { bearer, errorResponses } from '../../lib/schemas.js';
 import { actorOf, requireRole } from '../auth/auth.js';
 import type { OrderService } from '../orders/service.js';
 import { webhookEvent, type PaymentService } from './service.js';
@@ -36,7 +37,7 @@ export function paymentRoutes(app: App, ctx: Ctx, orders: OrderService, payments
       tags: ['payments'],
       summary: 'Mock provider: pay for an order',
       description: 'Plays the payment provider. It signs a payment.succeeded event and sends it through the public webhook.',
-      security: [{ bearer: [] }],
+      security: bearer,
       body: z.object({ order_id: z.string() }),
       response: { 200: result, ...errorResponses(400, 401, 403, 404) },
     },
@@ -45,7 +46,7 @@ export function paymentRoutes(app: App, ctx: Ctx, orders: OrderService, payments
     const order = await orders.getFor(actor, req.body.order_id);
     if (actor.role === 'customer' && order.customerId !== actor.id) throw forbidden();
     const body = JSON.stringify({
-      id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: order.totalPaise / 100 },
+      id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: toRupees(order.totalPaise) },
     });
     const res = await app.inject({
       method: 'POST', url: '/api/payments/webhook', payload: body,

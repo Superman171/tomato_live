@@ -2,11 +2,11 @@ import { z } from 'zod';
 import type { App } from '../../app.js';
 import type { Ctx } from '../../context.js';
 import { AppError, notFound } from '../../lib/errors.js';
-import { errorResponses } from '../../lib/schemas.js';
+import { bearer, errorResponses } from '../../lib/schemas.js';
 import { actorOf, requireRole } from '../auth/auth.js';
 import { listOrders } from '../orders/repository.js';
 import type { OrderService } from '../orders/service.js';
-import { STATUSES } from '../orders/state-machine.js';
+import { isFinal, STATUSES } from '../orders/state-machine.js';
 import { SupportService } from './service.js';
 
 export function supportRoutes(app: App, ctx: Ctx, orders: OrderService): void {
@@ -27,7 +27,7 @@ export function supportRoutes(app: App, ctx: Ctx, orders: OrderService): void {
       summary: 'Ask about an order',
       description: 'Answers "where is my order?" and "why is it late?" from live order data read through tools. '
         + 'Without order_id it uses your one active order, or your latest order if none is active.',
-      security: [{ bearer: [] }],
+      security: bearer,
       body: z.object({ question: z.string().trim().min(1).max(1000), order_id: z.string().optional() }),
       response: {
         200: z.object({
@@ -42,7 +42,7 @@ export function supportRoutes(app: App, ctx: Ctx, orders: OrderService): void {
     if (req.body.order_id) return support.ask(await orders.getFor(actor, req.body.order_id), req.body.question);
 
     const recent = await listOrders(ctx.db, 'o.customer_id = $1 ORDER BY o.created_at DESC LIMIT 20', [actor.id]);
-    const active = recent.filter((o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED');
+    const active = recent.filter((o) => !isFinal(o.status));
     if (active.length > 1) {
       throw new AppError(409, 'ORDER_AMBIGUOUS', 'You have several active orders. Send order_id to say which one.', active.map((o) => ({ order_id: o.id, status: o.status })));
     }

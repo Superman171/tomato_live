@@ -15,18 +15,21 @@ export const TOOLS = {
 export type ToolName = keyof typeof TOOLS;
 export const isTool = (name: string): name is ToolName => name in TOOLS;
 
-export async function runTool(ctx: Ctx, order: Order, name: ToolName): Promise<Record<string, unknown>> {
-  switch (name) {
-    case 'get_order_status':
-      return { status: order.status, payment_status: order.paymentStatus, rider_assigned: order.riderId !== null };
-    case 'get_eta': {
-      const rider = order.riderId ? await ctx.locations.position(order.riderId) : null;
-      const eta = etaSeconds(order, rider);
-      return { eta_seconds: eta, eta_minutes: eta === null ? null : Math.ceil(eta / 60), promised_at: order.promisedAt };
-    }
-    case 'get_delay_reason': {
-      const report = (await delayReports(ctx, [order])).get(order.id)!;
-      return { late: report.late, reason: report.reason, minutes_late: report.minutesLate };
-    }
-  }
+/** Runs every tool at once, so an answer is built from one consistent snapshot. */
+export async function runTools(ctx: Ctx, order: Order) {
+  const [get_eta, get_delay_reason] = await Promise.all([eta(ctx, order), delayReason(ctx, order)]);
+  return { get_order_status: orderStatus(order), get_eta, get_delay_reason } satisfies Record<ToolName, unknown>;
+}
+
+const orderStatus = (order: Order) => ({ status: order.status, payment_status: order.paymentStatus, rider_assigned: order.riderId !== null });
+
+async function eta(ctx: Ctx, order: Order) {
+  const rider = order.riderId ? await ctx.locations.position(order.riderId) : null;
+  const seconds = etaSeconds(order, rider);
+  return { eta_seconds: seconds, eta_minutes: seconds === null ? null : Math.ceil(seconds / 60), promised_at: order.promisedAt };
+}
+
+async function delayReason(ctx: Ctx, order: Order) {
+  const report = (await delayReports(ctx, [order])).get(order.id)!;
+  return { late: report.late, reason: report.reason, minutes_late: report.minutesLate };
 }

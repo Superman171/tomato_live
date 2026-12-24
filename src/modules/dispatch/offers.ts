@@ -86,6 +86,25 @@ export class OfferService {
     });
   }
 
+  /** Takes an accepted order off its rider before pickup, and starts dispatching it from scratch. */
+  async releaseOrder(orderId: string): Promise<void> {
+    await withTx(this.ctx.db, async (tx) => {
+      const order = await lockOrder(tx, orderId);
+      if (!order) throw notFound('Order');
+      if (order.status !== 'READY' || !order.riderId) {
+        throw conflict('NOT_RELEASABLE', 'Only an assigned order that has not been picked up can be released');
+      }
+      await tx.query(
+        `UPDATE orders SET rider_id = NULL, assigned_at = NULL, batched_with = NULL, dispatch_attempts = 0, next_dispatch_at = clock_timestamp()
+         WHERE id = $1`,
+        [orderId],
+      );
+      await releaseOffer(tx, this.ctx.queue, orderId, 'CANCELLED');
+      await this.ctx.queue.send('dispatch-order', { orderId }, { tx });
+    });
+    this.afterRelease(orderId);
+  }
+
   private async close(orderId: string, decide: (tx: Tx) => Promise<Closed | null>): Promise<void> {
     const closed = await withTx(this.ctx.db, async (tx) => {
       await lockOrder(tx, orderId);
@@ -96,7 +115,11 @@ export class OfferService {
       await this.ctx.queue.send('dispatch-order', { orderId }, { tx });
       return true;
     });
-    if (!closed) return;
+    if (closed) this.afterRelease(orderId);
+  }
+
+  /** Call once committed: the order needs a rider again, and a rider has a slot again. */
+  private afterRelease(orderId: string): void {
     this.ctx.queue.wake('dispatch-order');
     this.ctx.queue.wake('rider-available');
     this.ctx.events.orderChanged(orderId);

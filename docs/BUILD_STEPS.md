@@ -8,6 +8,7 @@ How Tomato Live was built, in order, with the problems found and how each requir
 | --- | --- |
 | 22 Dec 2026 | Planned and built the backend, tests, simulator and documents. First push to GitHub. Added test logins, a feature status table and an AI usage log for the submission checklist. Cut idle database traffic to fit the free plans. Ran the app in Docker on a Windows PC, where two simulator runs passed. Moved the published database ports so the tests can run on a PC that already has Postgres. All 56 tests then passed on that PC. Deployed the app and Redis to Render and the database to Supabase, all in Singapore. Three runs of 300 orders passed on the live site. |
 | 23 Dec 2026 | Closed the database tables to Supabase's own web API with row level security, and added a test for it. |
+| 24 Dec 2026 | The live site was asleep when checked and took about 18 seconds to wake. Set up an UptimeRobot monitor that checks it every 5 minutes, with email alerts. Wrote [MANUAL_CHECK.md](MANUAL_CHECK.md), a set of steps to check the live site against the brief by hand, and ran every step on the live site: all gave the expected result. Refactored the code into smaller files (section 9). |
 
 The sections below give the detail.
 
@@ -70,7 +71,25 @@ The sections below give the detail.
 | The Supabase project was created in Tokyo, far from the app in Singapore | Reading the region on the project page | The website offered only "Asia-Pacific" and chose the city itself | Deleted the empty project and created it again from the Supabase command line with `--region ap-southeast-1` |
 | Supabase marked every table "Unrestricted" | Looking at the tables in its dashboard | Row level security was off, so Supabase's own web API could have served the tables to anyone with the project's public key | `migrations/002_row_level_security.sql` turns it on for every table, and a test checks that no table is missed |
 
-## 9. Results
+## 9. Refactor
+
+On 24 December 2026 the larger files were split, so that each one has a single job. No endpoint, JSON shape or rule changed.
+
+| Before | After |
+| --- | --- |
+| `src/app.ts` held the error format, body parsing, plugins and health check | They are in `src/http`. `app.ts` only connects the parts |
+| Registration and the test logins each had their own SQL to create an account | Both use `createAccount` in `auth/accounts.ts` |
+| Order routes also held the menu routes, the response shape and the spelling fixes for request bodies | `menu-routes.ts`, `presenter.ts` and `order-body.ts` |
+| The order service also priced items | `pricing.ts` |
+| The dispatcher also ranked riders | `dispatch/candidates.ts`. The dispatcher is still the only place that creates an offer |
+| The ops route held the SQL that takes an order off a rider | `releaseOrder` in `dispatch/offers.ts`, beside the other offer rules |
+| The tracking route held the whole event stream | `tracking/stream.ts` |
+| The support service held the AI calls, the answer texts and the check for invented claims | `model.ts` and `answers.ts` |
+| Rupee and paise conversions were repeated in several files | `lib/money.ts` |
+
+How it was checked: all 57 tests passed before and after, and the generated OpenAPI document and route list were identical before and after. The production build then took 300 orders with 100 riders in 1 minute, twice the rate in the brief, on a development machine at full speed: 300 of 300 delivered, no rule breaches, no failed requests, and every order accepted within 1.0 second.
+
+## 10. Results
 
 Checked on a development machine on 22 December 2026.
 
@@ -130,7 +149,7 @@ Render and Supabase free plans, 22 December 2026, 300 orders and 100 riders in 2
 
 The long waits in the first two runs came from the riders of the run just before. They had stopped, but the brief counts a rider as online until 60 seconds after the last ping, so they still received offers that nobody answered. Each such offer moved on after 30 seconds. After a 65-second wait they were gone, and so were the long waits. Leave a minute between runs when measuring speed.
 
-## 10. Still to do
+## 11. Still to do
 
 - [x] First push to GitHub.
 - [x] Build and run the Docker image.
@@ -138,7 +157,7 @@ The long waits in the first two runs came from the riders of the run just before
 - [ ] Check that CI passes on GitHub.
 - [x] Deploy to Render and Supabase, following the [README](../README.md#deploy-for-free).
 - [x] Run the simulator against the live URL.
-- [ ] Set up the uptime monitor with email alerts.
+- [x] Set up the uptime monitor with email alerts.
 - [ ] Check the real data use on Render and Supabase.
 - [ ] Optional: set the `AI_` variables. Without them, support answers come from templates.
 
@@ -146,7 +165,7 @@ The long waits in the first two runs came from the riders of the run just before
 
 | Requirement | Code | Checked by |
 | --- | --- | --- |
-| M1 Auth, roles, validation, errors | `src/modules/auth`, `src/app.ts` | `tests/api.test.ts`: auth and errors |
+| M1 Auth, roles, validation, errors | `src/modules/auth`, `src/http` | `tests/api.test.ts`: auth and errors |
 | M2 State machine, idempotent orders | `src/modules/orders` | `tests/api.test.ts`: order creation, state machine |
 | M3 Rider locations | `src/modules/riders` | `tests/dispatch.test.ts`: choosing a rider |
 | M4 Dispatch | `src/modules/dispatch` | `tests/dispatch.test.ts`: races, recovery |
@@ -155,5 +174,5 @@ The long waits in the first two runs came from the riders of the run just before
 | M7 AI support, delay reasons | `src/modules/support`, `src/modules/ops` | `tests/support.test.ts` |
 | G1 Tests for dispatch races | `tests/dispatch.test.ts` | The same file |
 | G2 Simulator | `scripts/simulate.ts` | Results above |
-| Bonus: batching, surge, rate limiting | `src/modules/dispatch`, `src/app.ts` | `tests/dispatch.test.ts`, `tests/api.test.ts` |
-| OpenAPI docs at `/docs` | `src/app.ts` | `tests/api.test.ts`: contract |
+| Bonus: batching, surge, rate limiting | `src/modules/dispatch`, `src/http/plugins.ts` | `tests/dispatch.test.ts`, `tests/api.test.ts` |
+| OpenAPI docs at `/docs` | `src/http/plugins.ts` | `tests/api.test.ts`: contract |

@@ -17,5 +17,8 @@ export const errorBody = z.object({
 export const errorResponses = (...codes: number[]): Record<number, typeof errorBody> =>
   Object.fromEntries([...codes, 429].map((c) => [c, errorBody]));
 
+/** Marks a route in the docs as needing a bearer token. */
+export const bearer = [{ bearer: [] }];
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (s: string) => UUID.test(s);

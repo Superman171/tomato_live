@@ -2,22 +2,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Ctx } from '../../context.js';
 import { withTx, type Tx } from '../../lib/db.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import type { Point } from '../../lib/geo.js';
 import { isUuid } from '../../lib/schemas.js';
 import type { Actor } from '../auth/auth.js';
 import { releaseOffer } from '../dispatch/offers.js';
 import { etaSeconds } from '../tracking/eta.js';
+import { priceItems, type CreateOrderInput } from './pricing.js';
 import { findItems, findOrder, lockOrder, type Order, type OrderItem } from './repository.js';
 import { isLegal, maySet, mayMove, type OrderStatus } from './state-machine.js';
 
 /** Slack added to the first ETA when promising a delivery time. */
 const PROMISE_BUFFER_SECONDS = 600;
-
-export interface CreateOrderInput {
-  restaurant_id: string;
-  items?: { menu_item_id?: string; name?: string; quantity: number; price?: number }[];
-  drop?: Point;
-}
 
 const TIMESTAMP_COLUMN: Partial<Record<OrderStatus, string>> = {
   ACCEPTED: 'accepted_at', READY: 'ready_at', PICKED_UP: 'picked_up_at', DELIVERED: 'delivered_at', CANCELLED: 'cancelled_at',
@@ -33,32 +27,6 @@ function canonical(value: unknown): unknown {
 
 export function canView(actor: Actor, order: Order): boolean {
   return actor.role === 'admin' || [order.customerId, order.restaurantId, order.riderId].includes(actor.id);
-}
-
-export function presentOrder(order: Order, items?: OrderItem[]) {
-  return {
-    id: order.id,
-    status: order.status,
-    total: order.totalPaise / 100,
-    currency: 'INR',
-    payment_status: order.paymentStatus,
-    dispatch_status: order.dispatchStatus,
-    customer_id: order.customerId,
-    restaurant_id: order.restaurantId,
-    rider_id: order.riderId,
-    batched_with: order.batchedWith,
-    ...(items ? { items } : {}),
-    pickup: order.pickup,
-    drop: order.drop,
-    promised_at: order.promisedAt,
-    created_at: order.createdAt,
-    accepted_at: order.acceptedAt,
-    ready_at: order.readyAt,
-    assigned_at: order.assignedAt,
-    picked_up_at: order.pickedUpAt,
-    delivered_at: order.deliveredAt,
-    cancelled_at: order.cancelledAt,
-  };
 }
 
 export class OrderService {
@@ -105,7 +73,7 @@ export class OrderService {
       drop = { lat: c.lat, lng: c.lng };
     }
 
-    const lines = await this.priceItems(tx, input, restaurant.is_eval);
+    const lines = await priceItems(tx, input, restaurant.is_eval);
     const total = lines.reduce((sum, l) => sum + l.quantity * l.pricePaise, 0);
     if (total > 100_000_000) throw badRequest('Order total is too large');
 
@@ -124,34 +92,14 @@ export class OrderService {
     );
   }
 
-  /**
-   * Prices come from the restaurant's menu. Only restaurants made by the eval hook are lenient: test
-   * scripts cannot know their menu, so items may be omitted or carry their own price.
-   */
-  private async priceItems(tx: Tx, input: CreateOrderInput, lenient: boolean) {
-    const menu = (await tx.query('SELECT id, name, price_paise FROM menu_items WHERE restaurant_id = $1 ORDER BY name', [input.restaurant_id])).rows;
-    if (!input.items) {
-      if (!lenient || !menu[0]) throw badRequest('items is required');
-      return [{ name: menu[0].name as string, quantity: 1, pricePaise: menu[0].price_paise as number }];
-    }
-    return input.items.map((item) => {
-      const match = menu.find((m) => m.id === item.menu_item_id || (item.name !== undefined && m.name.toLowerCase() === item.name.toLowerCase()));
-      if (match) return { name: match.name as string, quantity: item.quantity, pricePaise: match.price_paise as number };
-      if (!lenient || !menu[0]) throw badRequest(`Item ${item.menu_item_id ?? item.name ?? ''} is not on this restaurant's menu`);
-      const pricePaise = item.price ? Math.round(item.price * 100) : (menu[0].price_paise as number);
-      return { name: item.name ?? 'Item', quantity: item.quantity, pricePaise: Math.max(1, pricePaise) };
-    });
-  }
-
   async getFor(actor: Actor, id: string): Promise<Order> {
-    const order = isUuid(id) ? await findOrder(this.ctx.db, id) : null;
+    const order = await findOrder(this.ctx.db, id);
     if (!order) throw notFound('Order');
     if (!canView(actor, order)) throw forbidden();
     return order;
   }
 
   async changeStatus(actor: Actor, id: string, to: OrderStatus): Promise<Order> {
-    if (!isUuid(id)) throw notFound('Order');
     const changed = await withTx(this.ctx.db, async (tx) => {
       const order = await lockOrder(tx, id);
       if (!order) throw notFound('Order');

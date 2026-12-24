@@ -68,15 +68,16 @@ Every API route, including the rider and support routes, is rate limited through
 
 | Folder | Responsibility | Talks to |
 | --- | --- | --- |
-| `src/app.ts` | Builds the server: plugins, error format, routes, workers, shutdown | Everything |
-| `src/lib` | Database, migrations, queue, geometry, errors, shared schemas | Postgres |
-| `src/modules/auth` | Registration, login, JWT, role checks | Postgres |
-| `src/modules/orders` | Creation, idempotency, state machine | Postgres, queue |
+| `src/app.ts` | Connects the parts: services, routes, workers, shutdown | Everything |
+| `src/http` | What every request shares: JSON bodies, error format, CORS, JWT, rate limits, docs, health check | Postgres, Redis |
+| `src/lib` | Database, migrations, queue, geometry, money, errors, shared schemas | Postgres |
+| `src/modules/auth` | Accounts, registration, login, JWT, role checks | Postgres |
+| `src/modules/orders` | Creation, pricing, menus, idempotency, state machine | Postgres, queue |
 | `src/modules/payments` | Signature check, webhook, mock provider | `orders` |
 | `src/modules/riders` | Location store, offer endpoints | Redis, `dispatch` |
-| `src/modules/dispatch` | Choosing a rider, offers, surge, sweeps | Postgres, Redis, queue |
-| `src/modules/tracking` | SSE stream, ETA | Redis pub/sub, Postgres |
-| `src/modules/support` | AI answers, delay reasons | Postgres, Redis, AI provider |
+| `src/modules/dispatch` | Choosing a rider (`candidates.ts`), offers and releasing an order (`offers.ts`), surge, sweeps | Postgres, Redis, queue |
+| `src/modules/tracking` | SSE stream (`stream.ts`), ETA | Redis pub/sub, Postgres |
+| `src/modules/support` | Tools, AI provider calls (`model.ts`), checked and template answers (`answers.ts`), delay reasons | Postgres, Redis, AI provider |
 | `src/modules/ops` | Late orders, surge view, releasing a stuck order | `support`, `dispatch` |
 | `src/modules/eval` | Test hook and test logins, only when `EVAL_ENABLED=true` | Postgres, Redis |
 
@@ -274,7 +275,7 @@ Money is stored as whole paise, so there are no rounding errors. The full schema
 ```mermaid
 flowchart LR
   internet[Clients] --> web
-  monitor[Uptime monitor] -->|/health every 10 min| web
+  monitor[Uptime monitor] -->|/health every 5 min| web
   subgraph render[Render free plan, Singapore]
     web[App container] --> kv[(Key Value, Redis)]
   end
