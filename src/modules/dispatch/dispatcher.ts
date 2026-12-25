@@ -22,6 +22,7 @@ function retrySeconds(attempts: number, waitedSeconds: number): number {
 
 export class Dispatcher {
   private timers: NodeJS.Timeout[] = [];
+  private readonly running = new Set<Promise<void>>();
   /** True while an order needs a rider or an offer is open. Otherwise sweeps slow to the idle rate. */
   private busy = true;
   private lastSweep = 0;
@@ -160,16 +161,23 @@ export class Dispatcher {
 
   /** Runs never overlap: a slow pass simply delays the next one. */
   private every(ms: number, task: () => Promise<void>): void {
-    let busy = false;
-    this.timers.push(setInterval(async () => {
-      if (busy) return;
-      busy = true;
-      await task().catch((err) => this.ctx.log.error({ err }, 'background task failed'));
-      busy = false;
+    let current: Promise<void> | null = null;
+    this.timers.push(setInterval(() => {
+      if (current) return;
+      const run = task()
+        .catch((err) => this.ctx.log.error({ err }, 'background task failed'))
+        .finally(() => {
+          this.running.delete(run);
+          current = null;
+        });
+      current = run;
+      this.running.add(run);
     }, ms));
   }
 
-  stop(): void {
+  /** Waits for a pass that is under way, because it still needs the database and Redis. */
+  async stop(): Promise<void> {
     this.timers.forEach(clearInterval);
+    await Promise.all(this.running);
   }
 }

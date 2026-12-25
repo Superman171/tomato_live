@@ -9,6 +9,7 @@ How Tomato Live was built, in order, with the problems found and how each requir
 | 22 Dec 2026 | Planned and built the backend, tests, simulator and documents. First push to GitHub. Added test logins, a feature status table and an AI usage log for the submission checklist. Cut idle database traffic to fit the free plans. Ran the app in Docker on a Windows PC, where two simulator runs passed. Moved the published database ports so the tests can run on a PC that already has Postgres. All 56 tests then passed on that PC. Deployed the app and Redis to Render and the database to Supabase, all in Singapore. Three runs of 300 orders passed on the live site. |
 | 23 Dec 2026 | Closed the database tables to Supabase's own web API with row level security, and added a test for it. |
 | 24 Dec 2026 | The live site was asleep when checked and took about 18 seconds to wake. Set up an UptimeRobot monitor that checks it every 5 minutes, with email alerts. Wrote [MANUAL_CHECK.md](MANUAL_CHECK.md), a set of steps to check the live site against the brief by hand, and ran every step on the live site: all gave the expected result. Refactored the code into smaller files (section 9) and pushed it as the commit "Split large files into smaller modules". Wrote [REQUIREMENTS_CHECK.md](REQUIREMENTS_CHECK.md), the same kind of steps for M1 to M7, G1 and G2, and ran them on the live site: all gave the expected result (section 11). Reduced database work per order and added two indexes (section 10). |
+| 25 Dec 2026 | Ran the dispatch race tests on the Windows PC, following REQUIREMENTS_CHECK.md. All 16 passed, but the run ended with an error from the app shutting down. Fixed the shutdown and added a test for it (section 8). |
 
 The sections below give the detail.
 
@@ -54,7 +55,7 @@ The sections below give the detail.
 
 ## 7. Tests and simulator (G1, G2)
 
-- 58 tests that run against a real Postgres and Redis, because races do not show up against mocks.
+- 59 tests that run against a real Postgres and Redis, because races do not show up against mocks.
 - `npm run simulate`, which drives the public API with moving riders. It fails on any double assignment, capacity breach, unassigned order or failed request.
 
 ## 8. Problems found and fixed
@@ -70,6 +71,7 @@ The sections below give the detail.
 | One test failed after many runs on the same database | Repeating the whole suite | It looked for its order in the list of late orders, which shows the 500 latest. Earlier runs had left more than that | The test now makes its order late enough to be near the top |
 | The Supabase project was created in Tokyo, far from the app in Singapore | Reading the region on the project page | The website offered only "Asia-Pacific" and chose the city itself | Deleted the empty project and created it again from the Supabase command line with `--region ap-southeast-1` |
 | Supabase marked every table "Unrestricted" | Looking at the tables in its dashboard | Row level security was off, so Supabase's own web API could have served the tables to anyone with the project's public key | `migrations/002_row_level_security.sql` turns it on for every table, and a test checks that no table is missed |
+| The race tests passed, but the run was marked failed with "Cannot use a pool after calling end on the pool" | Running them by hand on the Windows PC | On shutdown the app stopped its 2-second sweep timer but did not wait for a sweep already running, then closed the database under it. No data was at risk: each change is one transaction, and the next sweep repeats missed work | `Dispatcher.stop` now waits for the running sweep before the database closes. A new test closes the app in the middle of a sweep |
 
 ## 9. Refactor
 
@@ -137,7 +139,7 @@ Checked on a development machine on 22 December 2026.
 | Check | Result |
 | --- | --- |
 | Type check | No errors |
-| Tests | 57 of 57 passed. The 58th was added on 24 December, and all 58 passed then |
+| Tests | 57 of 57 passed. The 58th was added on 24 December, and all 58 passed then. The 59th was added on 25 December, and all 59 passed then |
 | `npm audit` | 0 known vulnerabilities |
 | Simulator: 300 orders in 2 minutes, 100 riders, app limited to a tenth of a CPU | Passed |
 

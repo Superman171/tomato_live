@@ -108,6 +108,7 @@ I used Claude (Opus 5.6) throughout. In short: **Claude wrote the code, the test
 | 22 Dec 2026 | Set up Supabase and Render and deployed the app. The database first landed in Tokyo, so I created it again in Singapore | The [live site](https://tomato-live-87ag.onrender.com), with the app and its data in one region |
 | 23 Dec 2026 | Checked the live database and questioned the "Unrestricted" label on every table | Row level security on every table, and a test that keeps it on |
 | 24 Dec 2026 | Set up an UptimeRobot monitor that checks the site every 5 minutes and emails me if it goes down | The free app no longer goes to sleep between visits |
+| 25 Dec 2026 | Ran the dispatch race tests by hand on my PC. They passed, but I noticed the run still ended with an error | It was a real fault in how the app shuts down, now fixed and covered by a test |
 
 ### What Claude did
 
@@ -116,6 +117,7 @@ I used Claude (Opus 5.6) throughout. In short: **Claude wrote the code, the test
 | 22 Dec 2026 | Wrote the plan, the design, all the code, the tests, the simulator and the documents. Ran the tests and the load tests, including on the live site. Committed the first version, and fixed the problems listed in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#8-problems-found-and-fixed) |
 | 23 Dec 2026 | Wrote the row level security migration and its test |
 | 24 Dec 2026 | Rewrote this log at my request, from the record of our work. Wrote the steps in [docs/MANUAL_CHECK.md](docs/MANUAL_CHECK.md) and [docs/REQUIREMENTS_CHECK.md](docs/REQUIREMENTS_CHECK.md) and tried them on the live site. Refactored the code into smaller files at my request, with no change to the API. Optimized it at my request: fewer database trips per order and two new indexes, measured before and after in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#10-optimization) |
+| 25 Dec 2026 | Found the cause of the shutdown error, fixed it, and added the test |
 
 The app itself can also use an AI model to word support answers. See [AI support](#ai-support).
 

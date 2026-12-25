@@ -231,6 +231,20 @@ describe('recovery', () => {
     await offerFor(b, order.id);
     expect(await c.load(a.id)).toBe(0);
   });
+
+  it('finishes a running sweep before closing the database', async () => {
+    const other = await startApp();
+    let progress = '';
+    other.dispatcher.sweep = async () => {
+      progress = 'started';
+      await new Promise((r) => setTimeout(r, 500));
+      await other.ctx.db.query('SELECT 1');
+      progress = 'finished';
+    };
+    await until(async () => progress === 'started');
+    await other.close();
+    expect(progress).toBe('finished');
+  });
 });
 
 async function expire(offerId: string) {

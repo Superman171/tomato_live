@@ -610,7 +610,7 @@ docker compose up -d postgres redis
 npx vitest run tests/dispatch.test.ts --reporter=verbose
 ```
 
-You should see 16 tests pass. These are the race tests:
+You should see 17 tests pass and no red error below them. These are the race tests:
 
 ```text
 ✓ races > makes one offer when 20 workers dispatch the same order at once

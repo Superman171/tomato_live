@@ -112,8 +112,8 @@ export async function buildApp(config: Config): Promise<App> {
   });
   // Streams never end by themselves, so they must be closed before the server can stop.
   app.addHook('preClose', async () => {
-    dispatcher.stop();
     for (const close of [...app.openStreams]) close();
+    await dispatcher.stop();
   });
   app.addHook('onClose', async () => {
     await ctx.queue.stop().catch((err) => app.log.error({ err }, 'queue did not stop cleanly'));
