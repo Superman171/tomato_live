@@ -9,7 +9,7 @@ How Tomato Live was built, in order, with the problems found and how each requir
 | 22 Dec 2026 | Planned and built the backend, tests, simulator and documents. First push to GitHub. Added test logins, a feature status table and an AI usage log for the submission checklist. Cut idle database traffic to fit the free plans. Ran the app in Docker on a Windows PC, where two simulator runs passed. Moved the published database ports so the tests can run on a PC that already has Postgres. All 56 tests then passed on that PC. Deployed the app and Redis to Render and the database to Supabase, all in Singapore. Three runs of 300 orders passed on the live site. |
 | 23 Dec 2026 | Closed the database tables to Supabase's own web API with row level security, and added a test for it. |
 | 24 Dec 2026 | The live site was asleep when checked and took about 18 seconds to wake. Set up an UptimeRobot monitor that checks it every 5 minutes, with email alerts. Wrote [MANUAL_CHECK.md](MANUAL_CHECK.md), a set of steps to check the live site against the brief by hand, and ran every step on the live site: all gave the expected result. Refactored the code into smaller files (section 9) and pushed it as the commit "Split large files into smaller modules". Wrote [REQUIREMENTS_CHECK.md](REQUIREMENTS_CHECK.md), the same kind of steps for M1 to M7, G1 and G2, and ran them on the live site: all gave the expected result (section 11). Reduced database work per order and added two indexes (section 10). |
-| 25 Dec 2026 | Ran the dispatch race tests on the Windows PC, following REQUIREMENTS_CHECK.md. All 16 passed, but the run ended with an error from the app shutting down. Fixed the shutdown and added a test for it (section 8). |
+| 25 Dec 2026 | Ran the dispatch race tests on the Windows PC, following REQUIREMENTS_CHECK.md. All 16 passed, but the run ended with an error from the app shutting down. Fixed the shutdown and added a test for it (section 8). Ran M1 to M7 and the simulator on the live site again: all gave the expected result (section 11). |
 
 The sections below give the detail.
 
@@ -207,6 +207,19 @@ After the refactor was pushed, every step in [REQUIREMENTS_CHECK.md](REQUIREMENT
 | M7 | Answers matched the order each time, and an unpaid order was reported late with `PAYMENT_PENDING` |
 | G1 | 16 of 16 dispatch tests passed |
 | G2 | 200 orders, 100 riders: all delivered, 0 rule breaches, 0 of 15,382 requests failed, READY to accepted median 1.4 s and 95% within 2.2 s |
+
+### Final check on 25 December 2026
+
+After the optimization and the shutdown fix were pushed, every M1 to M7 step in [REQUIREMENTS_CHECK.md](REQUIREMENTS_CHECK.md) was run on the live site again, and every result matched. The simulator then ran 200 orders and 100 riders in 2 minutes on the live site, with some offers ignored:
+
+| Measure | Value |
+| --- | --- |
+| Orders delivered | 200 of 200 |
+| Rule breaches | 0 |
+| Failed requests | 0 of 16,653 |
+| READY to accepted by a rider | median 1.3 s, 95% within 2.0 s, longest 31.9 s |
+| API response time | median 244 ms, 95% within 440 ms |
+| Tracking streams that saw the delivery | 20 of 20 |
 
 ## 12. Still to do
 

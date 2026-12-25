@@ -117,7 +117,7 @@ I used Claude (Opus 5.6) throughout. In short: **Claude wrote the code, the test
 | 22 Dec 2026 | Wrote the plan, the design, all the code, the tests, the simulator and the documents. Ran the tests and the load tests, including on the live site. Committed the first version, and fixed the problems listed in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#8-problems-found-and-fixed) |
 | 23 Dec 2026 | Wrote the row level security migration and its test |
 | 24 Dec 2026 | Rewrote this log at my request, from the record of our work. Wrote the steps in [docs/MANUAL_CHECK.md](docs/MANUAL_CHECK.md) and [docs/REQUIREMENTS_CHECK.md](docs/REQUIREMENTS_CHECK.md) and tried them on the live site. Refactored the code into smaller files at my request, with no change to the API. Optimized it at my request: fewer database trips per order and two new indexes, measured before and after in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md#10-optimization) |
-| 25 Dec 2026 | Found the cause of the shutdown error, fixed it, and added the test |
+| 25 Dec 2026 | Found the cause of the shutdown error, fixed it, and added the test. Ran the M1 to M7 checks and the simulator on the live site again |
 
 The app itself can also use an AI model to word support answers. See [AI support](#ai-support).
 
